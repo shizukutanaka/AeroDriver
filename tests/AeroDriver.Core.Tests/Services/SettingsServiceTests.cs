@@ -70,6 +70,18 @@ public class SettingsServiceTests : IAsyncLifetime
     }
 
     [Fact]
+    public void Load_InvalidMaxBackupGenerations_ClampsToOne()
+    {
+        File.WriteAllText(_tempFile, "{ \"MaxBackupGenerations\": 0 }");
+        var zeroLoaded = new SettingsService(NullLogger<SettingsService>.Instance, _tempFile);
+        zeroLoaded.MaxBackupGenerations.Should().Be(1);
+
+        File.WriteAllText(_tempFile, "{ \"MaxBackupGenerations\": -5 }");
+        var negativeLoaded = new SettingsService(NullLogger<SettingsService>.Instance, _tempFile);
+        negativeLoaded.MaxBackupGenerations.Should().Be(1);
+    }
+
+    [Fact]
     public void Load_MissingFile_UsesDefaults()
     {
         // ファイルが存在しない状態でロード

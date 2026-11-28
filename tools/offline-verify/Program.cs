@@ -112,6 +112,15 @@ Console.WriteLine("== SettingsService (persistence + new CreateRestorePoint key)
     Check("MaxBackupGenerations persisted", s2.MaxBackupGenerations==7);
     Check("MaxBackupGenerations clamps to >=1", new AeroDriver.Core.Services.SettingsService(log, cfg){ MaxBackupGenerations = 0 }.MaxBackupGenerations>=1);
 
+    var invalidCfg = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"vs_invalid_{Guid.NewGuid():N}.json");
+    File.WriteAllText(invalidCfg, "{ \"MaxBackupGenerations\": 0 }");
+    var loadedZero = new AeroDriver.Core.Services.SettingsService(log, invalidCfg);
+    Check("Load clamps MaxBackupGenerations=0 from file", loadedZero.MaxBackupGenerations >= 1, loadedZero.MaxBackupGenerations.ToString());
+    File.WriteAllText(invalidCfg, "{ \"MaxBackupGenerations\": -5 }");
+    var loadedNegative = new AeroDriver.Core.Services.SettingsService(log, invalidCfg);
+    Check("Load clamps negative MaxBackupGenerations from file", loadedNegative.MaxBackupGenerations >= 1, loadedNegative.MaxBackupGenerations.ToString());
+    File.Delete(invalidCfg);
+
     // テーマ/言語の永続化（GUIの選択が再起動後も残ること）
     Check("ThemeName defaults to null (未設定)", s2.ThemeName is null);
     Check("CultureName defaults to null (未設定)", s2.CultureName is null);
