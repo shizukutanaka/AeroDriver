@@ -161,8 +161,17 @@ namespace AeroDriver.Core.Services
                 if (!File.Exists(_settingsPath)) return SettingsData.Default;
 
                 var json = File.ReadAllText(_settingsPath);
-                return JsonSerializer.Deserialize(json, SettingsJsonContext.Default.SettingsData)
-                       ?? SettingsData.Default;
+                var data = JsonSerializer.Deserialize(json, SettingsJsonContext.Default.SettingsData)
+                           ?? SettingsData.Default;
+                var clampedGenerations = Math.Max(1, data.MaxBackupGenerations);
+                if (clampedGenerations != data.MaxBackupGenerations)
+                {
+                    _logger.LogWarning(
+                        "設定ファイルの MaxBackupGenerations が不正な値 {Value} でした。1 に補正します",
+                        data.MaxBackupGenerations);
+                    data = data with { MaxBackupGenerations = clampedGenerations };
+                }
+                return data;
             }
             catch (Exception ex)
             {
