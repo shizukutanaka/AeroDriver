@@ -216,15 +216,23 @@ namespace AeroDriver.Core.Services
                 var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 using var doc = JsonDocument.Parse(json);
 
+                if (doc.RootElement.ValueKind != JsonValueKind.Array)
+                {
+                    _logger.LogError("脆弱ドライバーリストのルート要素が配列ではありません。照合をスキップします");
+                    return FrozenSet<string>.Empty;
+                }
+
                 foreach (var driver in doc.RootElement.EnumerateArray())
                 {
-                    if (!driver.TryGetProperty("KnownVulnerableSamples", out var samples) ||
+                    if (driver.ValueKind != JsonValueKind.Object ||
+                        !driver.TryGetProperty("KnownVulnerableSamples", out var samples) ||
                         samples.ValueKind != JsonValueKind.Array)
                         continue;
 
                     foreach (var sample in samples.EnumerateArray())
                     {
-                        if (sample.TryGetProperty("SHA256", out var sha) &&
+                        if (sample.ValueKind == JsonValueKind.Object &&
+                            sample.TryGetProperty("SHA256", out var sha) &&
                             sha.ValueKind == JsonValueKind.String &&
                             sha.GetString() is { Length: 64 } hex)
                         {
@@ -238,6 +246,11 @@ namespace AeroDriver.Core.Services
             catch (JsonException ex)
             {
                 _logger.LogError(ex, "脆弱ドライバーリストのJSONが不正です。照合をスキップします");
+                return FrozenSet<string>.Empty;
+            }
+            catch (InvalidOperationException ex)
+            {
+                _logger.LogError(ex, "脆弱ドライバーリストのJSON形式が想定と異なります。照合をスキップします");
                 return FrozenSet<string>.Empty;
             }
         }
