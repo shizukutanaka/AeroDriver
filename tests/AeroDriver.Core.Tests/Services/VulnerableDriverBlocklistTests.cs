@@ -63,6 +63,36 @@ public class VulnerableDriverBlocklistTests : IDisposable
     }
 
     [Fact]
+    public async Task IsKnownVulnerable_MalformedJsonShapes_FailOpenWithoutThrowing()
+    {
+        var driverFile = CreateTempFile("some driver");
+        var malformedShapes = new[]
+        {
+            "{}",
+            "123",
+            "[123]",
+            """[{"KnownVulnerableSamples":[123]}]""",
+        };
+
+        foreach (var json in malformedShapes)
+        {
+            var blocklist = CreateWithJson(json);
+
+            Func<Task> act = () => blocklist.IsKnownVulnerableAsync(driverFile);
+
+            await act.Should().NotThrowAsync();
+            (await blocklist.IsKnownVulnerableAsync(driverFile)).Should().BeFalse();
+        }
+
+        var sha256 = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(driverFile)));
+        var validBlocklist = CreateWithJson($$"""
+            [{"KnownVulnerableSamples":[{"SHA256":"{{sha256}}"}]}]
+            """);
+
+        (await validBlocklist.IsKnownVulnerableAsync(driverFile)).Should().BeTrue();
+    }
+
+    [Fact]
     public async Task IsKnownVulnerable_EntriesWithoutSamples_AreSkipped()
     {
         var driverFile = CreateTempFile("some driver");
