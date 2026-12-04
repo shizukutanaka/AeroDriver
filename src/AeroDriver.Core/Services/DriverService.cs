@@ -214,6 +214,32 @@ namespace AeroDriver.Core.Services
             return driver;
         }
 
+        /// <summary>
+        /// インストール済みドライバーを HardwareID 引き用に索引化する。
+        /// 同一 HardwareID が複数ある実機構成(同一機種の複数デバイス等)でも例外にせず、
+        /// 最も新しい DriverVersion のエントリを1件だけ残す。バージョンが同点なら
+        /// 先に現れたエントリを保持して決定的にする。
+        /// </summary>
+        internal static IReadOnlyDictionary<string, DriverInfo> BuildInstalledIndex(
+            IEnumerable<DriverInfo> installedDrivers)
+        {
+            ArgumentNullException.ThrowIfNull(installedDrivers);
+
+            var index = new Dictionary<string, DriverInfo>(StringComparer.OrdinalIgnoreCase);
+            foreach (var driver in installedDrivers)
+            {
+                if (string.IsNullOrEmpty(driver.HardwareID)) continue;
+
+                if (!index.TryGetValue(driver.HardwareID, out var current)
+                    || VersionHelper.Compare(driver.DriverVersion, current.DriverVersion) > 0)
+                {
+                    index[driver.HardwareID] = driver;
+                }
+            }
+
+            return index;
+        }
+
         public async Task<List<DriverInfo>> CheckForUpdatesAsync(
             IProgress<DriverScanProgress>? progress = null,
             CancellationToken cancellationToken = default)
@@ -228,10 +254,9 @@ namespace AeroDriver.Core.Services
 
                 var installed = await GetAllDriversAsync(scanProgress, cancellationToken).ConfigureAwait(false);
 
-                // HardwareID でインデックス化（照合用）
-                var installedByHwId = installed
-                    .Where(d => !string.IsNullOrEmpty(d.HardwareID))
-                    .ToDictionary(d => d.HardwareID!, StringComparer.OrdinalIgnoreCase);
+                // HardwareID でインデックス化（照合用）。同一 HardwareID が複数ある
+                // 実機構成でも例外にせず、決定的に1件へ畳む
+                var installedByHwId = BuildInstalledIndex(installed);
 
                 // フェーズ 2: 全データソースに並列クエリ
                 LogQueryingSources(_logger, _updateSources.Count);
