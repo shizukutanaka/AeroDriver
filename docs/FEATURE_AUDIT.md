@@ -116,7 +116,7 @@
   `DriverPath`(そのパス)・`DriverSize`(`FileInfo.Length`)・
   `CertificateInfo`(新設した`AuthenticodeHelper.GetCertificateInfo`でAuthenticode署名の
   発行者/サブジェクト/有効期間/信頼チェーン検証結果を取得)・
-  `InfContent`(同ディレクトリの`InfName`ファイルが実在すれば本文を読み取り)を埋めるようにした。
+  `InfContent`(同ディレクトリの`InfName`ファイルが実在すれば本文を5 MiB上限で読み取り、超過時は切り捨て注記付きの先頭部分を格納)を埋めるようにした。
   ファイルアクセス系の例外はベストエフォート項目の欠落として握りつぶし、詳細取得全体は失敗させない。
 
 ~~`src/AeroDriver.Languages/Resources/` 配下の8言語の`.resx`が空~~ → **解消済み**。
@@ -163,6 +163,7 @@ de-DE/es-ES/fr-FR/it-IT/ko-KR/pt-BR/ru-RU/zh-CN の8言語すべてに en-US と
 | CimInstance未破棄 | `DriverService.cs`(複数箇所) | `CimSession.QueryInstances`が返す`CimInstance`が`using`されておらずネイティブMIハンドルがリークしていた(`WdacHelper.GetStatus`で先に修正した同種バグの横展開) |
 | プロセス出力パイプデッドロック | `BackupService.cs`(`ExportDriverFilesAsync`, `ReinstallDriverFileAsync`) | 標準出力・標準エラーの両方をリダイレクトしながら片方しか読まずに`WaitForExitAsync`を待っており、出力がOSパイプバッファを超えると子プロセスがブロックしデッドロックしうる状態だった。両ストリームを並行読み取りしてから待機するよう修正 |
 | INFファイル名のパストラバーサル | `DriverService.PopulateFileDerivedInfo` | WMI由来の`InfName`をそのまま`Path.Combine`していたため`".."`を含む値でドライバーディレクトリ外のファイルを`InfContent`に読み込めた(不正な文字によるクラッシュ防止とは別問題)。`Path.GetFileName`でファイル名部分のみ抽出するよう修正 |
+| INF本文の無制限読み込み | `DriverService.PopulateFileDerivedInfo` | INFファイルを`File.ReadAllText`で無制限に読んでおり、異常に肥大したINFが`InfContent`へ全量展開されて詳細取得だけでメモリを圧迫しえた。`ReadInfContentCapped`を切り出して5 MiBまで読む実装にし、超過時は日本語の切り捨て注記行を末尾に付ける。上限以下は従来どおり全文、存在しないファイルはnull。上限内/境界/超過/不在の4ケースを単体テストで検証 |
 | 簡易署名検証 | `AuthenticodeHelper.cs` | `X509Certificate2.CreateFromSignedFile`+`X509Chain.Build`だけでは、ファイルの証明書テーブルから証明書を抜き出してチェーン検証するだけで、PKCS#7署名が実際に現在のファイルバイト列を対象にしているかを確認できていなかった。ネイティブ`WinVerifyTrust`(wintrust.dll)による本来のAuthenticode検証に置き換え |
 | ログの引数取り違え | `LanguageService.cs` | 非対応カルチャからのフォールバック時、`_currentCulture`をen-USに再代入した*後*に`_currentCulture.Name`をログに使っており、「非対応だったカルチャ」欄が常に`en-US`と表示され診断不能になっていた |
 
