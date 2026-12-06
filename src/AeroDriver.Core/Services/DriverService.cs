@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
+using System.Text;
 using System.Threading;
 using System.Threading.Channels;
 using System.Threading.Tasks;
@@ -43,6 +44,14 @@ namespace AeroDriver.Core.Services
         private const long MaxDownloadBytes = 4L * 1024 * 1024 * 1024; // 4 GiB
         // ストリーミング読み取りのチャンクサイズ（FileStream のバッファと揃える）
         private const int DownloadChunkBytes = 81920;
+        // INF本文の読み込み上限。InstallHistoryService.MaxFileSizeBytes と同じ 5 MiB。
+        // 通常のINFは数十〜数百KiBで先頭部分だけでも診断には十分だが、異常に肥大した
+        // ファイルを無制限にメモリへ展開すると詳細取得だけでプロセスをOOMにしうるための防御的上限。
+        internal const int MaxInfContentBytes = 5 * 1024 * 1024;
+        // INFの行末途中で切れた場合でも独立したコメント行として認識できるよう、改行とセミコロンで始める
+        internal const string InfContentTruncatedMarker =
+            "\n; AeroDriver: INF ファイルはサイズ上限のためここで切り捨てられました";
+        private const int InfReadChunkBytes = 81920;
 
         public event EventHandler<UpdatesAvailableEventArgs>? UpdatesAvailable;
         public event EventHandler<UpdatesInstalledEventArgs>? UpdatesInstalled;
@@ -804,6 +813,44 @@ namespace AeroDriver.Core.Services
         }
 
         /// <summary>
+        /// INFファイルを <see cref="MaxInfContentBytes"/> バイトまで読み込む。
+        /// 上限を超える場合は先頭部分に <see cref="InfContentTruncatedMarker"/> を付け、
+        /// ファイルが存在しない場合は null を返す。
+        /// </summary>
+        internal static string? ReadInfContentCapped(string path)
+        {
+            if (!File.Exists(path)) return null;
+
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            var initialCapacity = (int)Math.Min(stream.Length, MaxInfContentBytes);
+            using var captured = new MemoryStream(initialCapacity);
+            var copyBuffer = new byte[InfReadChunkBytes];
+            var total = 0;
+
+            while (total < MaxInfContentBytes)
+            {
+                var bytesRead = stream.Read(
+                    copyBuffer, 0, Math.Min(copyBuffer.Length, MaxInfContentBytes - total));
+                if (bytesRead == 0) break;
+
+                captured.Write(copyBuffer, 0, bytesRead);
+                total += bytesRead;
+            }
+
+            var truncated = stream.ReadByte() != -1;
+
+            captured.Position = 0;
+            string content;
+            using (var reader = new StreamReader(
+                captured, Encoding.UTF8, detectEncodingFromByteOrderMarks: true))
+            {
+                content = reader.ReadToEnd();
+            }
+
+            return truncated ? content + InfContentTruncatedMarker : content;
+        }
+
+        /// <summary>
         /// <see cref="DriverDetailInfo.DriverPath"/> が実在するファイルを指している場合に限り、
         /// そこから導出できる情報（サイズ・Authenticode署名・同ディレクトリのINF本文）を埋める。
         /// ファイルアクセス系の例外はすべて握りつぶし、該当フィールドを未設定のまま返す
@@ -825,8 +872,7 @@ namespace AeroDriver.Core.Services
                     // ドライバーディレクトリ外へ出られないよう、ファイル名部分のみを使用する
                     var infFileName = Path.GetFileName(detail.InfName);
                     var infPath = Path.Combine(Path.GetDirectoryName(detail.DriverPath) ?? string.Empty, infFileName);
-                    if (File.Exists(infPath))
-                        detail.InfContent = File.ReadAllText(infPath);
+                    detail.InfContent = ReadInfContentCapped(infPath);
                 }
             }
             catch (Exception ex) when (
