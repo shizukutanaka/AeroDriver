@@ -34,6 +34,10 @@
 - 更新ソース: `PnpUtilDriverSource`(pnputil.exe)、`WindowsUpdateAgentSource`(WUA COM)
   (Windows Update Catalog の HTML スクレイピングを行っていた `WhqlDatabaseService` は
    本番から呼ばれておらず、WUA COM と機能重複だったため削除済み)
+- `PnpUtilDriverSource` の列挙は `/enum-drivers /format xml` を優先し、XML が使えない
+  Windows ではテキスト出力をラベル文字列ではなくエントリ内の行順と値の形から読む。
+  英語・日本語・旧レイアウト・XML のサンプルは `PnpUtilParserTests.cs` と
+  `tools/offline-verify` で検証済み。実 pnputil の入出力自体は引き続き Windows 実機検証が必要
 - インストール順序計画: `Helpers/DriverInstallOrder.cs`(純粋関数)が`DeviceClass`に基づき
   チップセット/システム基盤 → ストレージ → バス(USB) → ネットワーク → その他 → GPU(表示) の順に並べ替える。
   `CheckForUpdatesAsync`が返す更新一覧に適用済みのため、CLIの`update`とGUIの更新タブの両方が

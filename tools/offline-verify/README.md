@@ -42,7 +42,7 @@ NuGet に到達できなくてもロギング依存のサービスまで検証�
 - `Helpers/AuthenticodeHelper.cs` — 検証失敗理由の説明、非Windowsでのフェイルクローズ
 - `Helpers/SystemRestoreHelper.cs` — 非Windowsでの no-op
 - `Helpers/ElevationGuard.cs`
-- `Services/PnpUtilDriverSource.cs` — `/enum-drivers` 出力のパースを実データで検証
+- `Services/PnpUtilDriverSource.cs` — `/enum-drivers` の英語/日本語テキスト出力と XML 出力のパースを実データで検証
 - `Services/WindowsUpdateAgentSource.cs` — コンパイルのみ(COM は叩かない)
 - `Services/BackupService.cs` — パストラバーサル対策と世代保持を実検証(pnputil 自体は叩かない)
 
