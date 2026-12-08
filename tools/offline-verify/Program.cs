@@ -187,6 +187,69 @@ Console.WriteLine("== PnpUtilDriverSource.ParseEnumOutput (pnputil /enum-drivers
         Check("version parsed (not the date)", parsed[0].DriverVersion == "31.0.15.3667", $"got {parsed[0].DriverVersion}");
         Check("second block provider", parsed[1].DriverProviderName == "Intel", $"got {parsed[1].DriverProviderName}");
     }
+    var japaneseSample = string.Join("\n", new[]{
+        "公開名:     oem15.inf",
+        "元の名前:      usbinterface.inf",
+        "プロバイダー名:      Goodix",
+        "クラス名:         Biometric",
+        "クラス GUID:         {53d29ef7-377c-4d14-864b-eb3a85769359}",
+        "ドライバー バージョン:     08/02/2019 2.0.53.220",
+        "署名者名:        Microsoft Windows Hardware Compatibility Publisher",
+        "属性:        Universal",
+        "",
+    });
+    var japanese = src.Probe(japaneseSample);
+    Check("Japanese labels still enumerate entries", japanese.Count == 1, $"got {japanese.Count}");
+    if (japanese.Count == 1)
+    {
+        Check("Japanese provider parsed", japanese[0].DriverProviderName == "Goodix", $"got {japanese[0].DriverProviderName}");
+        Check("Japanese version parsed", japanese[0].DriverVersion == "2.0.53.220", $"got {japanese[0].DriverVersion}");
+    }
+
+    var xmlSample = """
+        <pnputil>
+          <Driver DriverName="oem12.inf">
+            <OriginalName>nv_dispi.inf</OriginalName>
+            <ProviderName>NVIDIA</ProviderName>
+            <ClassName>Display adapters</ClassName>
+            <DriverVersion>01/15/2026 31.0.15.3667</DriverVersion>
+            <SignerName>Microsoft Windows Hardware Compatibility Publisher</SignerName>
+          </Driver>
+        </pnputil>
+        """;
+    var xml = src.Probe(xmlSample);
+    Check("XML output enumerates entries", xml.Count == 1, $"got {xml.Count}");
+    if (xml.Count == 1)
+    {
+        Check("XML provider parsed", xml[0].DriverProviderName == "NVIDIA", $"got {xml[0].DriverProviderName}");
+        Check("XML version parsed", xml[0].DriverVersion == "31.0.15.3667", $"got {xml[0].DriverVersion}");
+    }
+
+    var dtdXml = """
+        <?xml version="1.0"?>
+        <!DOCTYPE pnputil [ <!ENTITY expansion "x"> ]>
+        <pnputil>
+          <Driver DriverName="oem99.inf">
+            <ProviderName>&expansion;</ProviderName>
+          </Driver>
+        </pnputil>
+        """;
+    Check("XML with DTD is rejected", src.Probe(dtdXml).Count == 0);
+
+    var spacedOriginal = string.Join("\n", new[]{
+        "Published Name:     oem55.inf",
+        "Original Name:      vendor utility.inf",
+        "Provider Name:      Contoso Ltd.",
+        "Class Name:         System devices",
+        "Class GUID:         {4D36E97D-E325-11CE-BFC1-08002BE10318}",
+        "Driver Version:     03/04/2024 5.6.7.8",
+        "Signer Name:        Microsoft Windows Hardware Compatibility Publisher",
+        "",
+    });
+    var spaced = src.Probe(spacedOriginal);
+    Check("original INF name with spaces does not shift provider", spaced.Count == 1 && spaced[0].DriverProviderName == "Contoso Ltd.",
+        spaced.Count == 1 ? $"got {spaced[0].DriverProviderName}" : $"got {spaced.Count} entries");
+
     Check("empty output -> empty list", src.Probe("").Count == 0);
     Check("garbage output does not throw", src.Probe("no colons here at all\njust text").Count == 0);
 }

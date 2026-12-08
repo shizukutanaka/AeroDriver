@@ -41,6 +41,52 @@ public class PnpUtilParserTests
 
         """;
 
+    // pnputil /enum-drivers の出力（日本語 Windows 11。ラベルは表示言語で変わる）
+    private const string JapaneseSampleOutput = """
+        Microsoft PnP ユーティリティ
+
+        公開名:     oem15.inf
+        元の名前:      usbinterface.inf
+        プロバイダー名:      Goodix
+        クラス名:         Biometric
+        クラス GUID:         {53d29ef7-377c-4d14-864b-eb3a85769359}
+        ドライバー バージョン:     08/02/2019 2.0.53.220
+        署名者名:        Microsoft Windows Hardware Compatibility Publisher
+        属性:        Universal
+
+        公開名:     oem16.inf
+        元の名前:      custom_unsigned.inf
+        プロバイダー名:      SomeVendor
+        クラス名:         Unknown
+        クラス GUID:         {00000000-0000-0000-0000-000000000000}
+        ドライバー バージョン:     01/01/2020 1.0.0.0
+        署名者名:
+
+        """;
+
+    // pnputil /enum-drivers /format xml の構造化出力。要素名はローカライズされない
+    private const string XmlSampleOutput = """
+        <?xml version="1.0" encoding="utf-8"?>
+        <pnputil>
+          <Driver DriverName="oem0.inf">
+            <OriginalName>nvlddmkm.inf</OriginalName>
+            <ProviderName>NVIDIA</ProviderName>
+            <ClassName>Display adapters</ClassName>
+            <ClassGuid>{4D36E968-E325-11CE-BFC1-08002BE10318}</ClassGuid>
+            <DriverVersion>10/27/2023 31.0.15.3699</DriverVersion>
+            <SignerName>Microsoft Windows Hardware Compatibility Publisher</SignerName>
+          </Driver>
+          <Driver DriverName="oem2.inf">
+            <OriginalName>custom_unsigned.inf</OriginalName>
+            <ProviderName>SomeVendor</ProviderName>
+            <ClassName>Unknown</ClassName>
+            <ClassGuid>{00000000-0000-0000-0000-000000000000}</ClassGuid>
+            <DriverVersion>01/01/2020 1.0.0.0</DriverVersion>
+            <SignerName></SignerName>
+          </Driver>
+        </pnputil>
+        """;
+
     [Fact]
     public void ParseOutput_ReturnsCorrectCount()
     {
@@ -90,6 +136,129 @@ public class PnpUtilParserTests
         var source = new TestablePnpUtilSource();
         var drivers = source.ParsePublic(SampleOutput);
         drivers[0].InfName.Should().Be("oem0.inf");
+    }
+
+    [Fact]
+    public void ParseOutput_JapaneseLabels_ReturnsEntriesAndFields()
+    {
+        var source = new TestablePnpUtilSource();
+        var drivers = source.ParsePublic(JapaneseSampleOutput);
+
+        drivers.Should().HaveCount(2);
+        drivers[0].InfName.Should().Be("oem15.inf");
+        drivers[0].DriverProviderName.Should().Be("Goodix");
+        drivers[0].DeviceClass.Should().Be("Biometric");
+        drivers[0].DriverVersion.Should().Be("2.0.53.220");
+        drivers[0].DriverDate.Should().Be(new DateTime(2019, 8, 2));
+        drivers[0].IsWHQLCertified.Should().BeTrue();
+        drivers[1].InfName.Should().Be("oem16.inf");
+        drivers[1].IsWHQLCertified.Should().BeFalse();
+    }
+
+    [Fact]
+    public void ParseOutput_LegacyTextLayout_ReturnsEntry()
+    {
+        const string legacyOutput = """
+            Published name :     oem8.inf
+            Driver package provider :      HP
+            Class :         Monitors
+            Driver date and version :     07/25/2013 2.2.0.0
+            Signer name :        Microsoft Windows Hardware Compatibility Publisher
+
+            """;
+
+        var source = new TestablePnpUtilSource();
+        var drivers = source.ParsePublic(legacyOutput);
+
+        drivers.Should().HaveCount(1);
+        drivers[0].InfName.Should().Be("oem8.inf");
+        drivers[0].DriverProviderName.Should().Be("HP");
+        drivers[0].DeviceClass.Should().Be("Monitors");
+        drivers[0].DriverVersion.Should().Be("2.2.0.0");
+        drivers[0].DriverDate.Should().Be(new DateTime(2013, 7, 25));
+    }
+
+    [Fact]
+    public void ParseOutput_OriginalInfNameWithSpaces_KeepsProviderAndClassPositions()
+    {
+        const string output = """
+            Published Name:     oem9.inf
+            Original Name:      vendor utility.inf
+            Provider Name:      Contoso Ltd.
+            Class Name:         System devices
+            Class GUID:         {4D36E97D-E325-11CE-BFC1-08002BE10318}
+            Driver Version:     03/04/2024 5.6.7.8
+            Signer Name:        Microsoft Windows Hardware Compatibility Publisher
+
+            """;
+
+        var source = new TestablePnpUtilSource();
+        var drivers = source.ParsePublic(output);
+
+        drivers.Should().HaveCount(1);
+        drivers[0].InfName.Should().Be("oem9.inf");
+        drivers[0].DriverProviderName.Should().Be("Contoso Ltd.");
+        drivers[0].DeviceClass.Should().Be("System devices");
+        drivers[0].DriverVersion.Should().Be("5.6.7.8");
+    }
+
+    [Fact]
+    public void ParseOutput_Xml_ReturnsEntriesAndFields()
+    {
+        var source = new TestablePnpUtilSource();
+        var drivers = source.ParsePublic(XmlSampleOutput);
+
+        drivers.Should().HaveCount(2);
+        drivers[0].InfName.Should().Be("oem0.inf");
+        drivers[0].DriverProviderName.Should().Be("NVIDIA");
+        drivers[0].DeviceClass.Should().Be("Display adapters");
+        drivers[0].DriverVersion.Should().Be("31.0.15.3699");
+        drivers[0].DriverDate.Should().Be(new DateTime(2023, 10, 27));
+        drivers[0].IsWHQLCertified.Should().BeTrue();
+        drivers[1].InfName.Should().Be("oem2.inf");
+        drivers[1].IsWHQLCertified.Should().BeFalse();
+    }
+
+    [Fact]
+    public void ParseOutput_XmlSeparateVersionAndDate_ReturnsVersionAndDate()
+    {
+        const string xml = """
+            <pnputil>
+              <Driver>
+                <PublishedName>oem3.inf</PublishedName>
+                <ProviderName>Intel</ProviderName>
+                <ClassName>Network adapters</ClassName>
+                <Version>12.1.2.3</Version>
+                <Date>02/03/2024</Date>
+                <SignerName>Microsoft Windows Hardware Compatibility Publisher</SignerName>
+              </Driver>
+            </pnputil>
+            """;
+
+        var source = new TestablePnpUtilSource();
+        var drivers = source.ParsePublic(xml);
+
+        drivers.Should().HaveCount(1);
+        drivers[0].InfName.Should().Be("oem3.inf");
+        drivers[0].DriverVersion.Should().Be("12.1.2.3");
+        drivers[0].DriverDate.Should().Be(new DateTime(2024, 2, 3));
+    }
+
+    [Fact]
+    public void ParseOutput_XmlWithDtd_ReturnsEmpty()
+    {
+        const string xml = """
+            <?xml version="1.0"?>
+            <!DOCTYPE pnputil [ <!ENTITY expansion "x"> ]>
+            <pnputil>
+              <Driver DriverName="oem4.inf">
+                <ProviderName>&expansion;</ProviderName>
+              </Driver>
+            </pnputil>
+            """;
+
+        var source = new TestablePnpUtilSource();
+        source.ParsePublic(xml).Should().BeEmpty();
     }
 
     [Fact]

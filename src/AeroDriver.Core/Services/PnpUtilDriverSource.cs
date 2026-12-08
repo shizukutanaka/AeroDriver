@@ -1,10 +1,14 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Linq;
 using System.Runtime.Versioning;
-using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Xml;
+using System.Xml.Linq;
 using AeroDriver.Core.Interfaces;
 using AeroDriver.Core.Models;
 using Microsoft.Extensions.Logging;
@@ -24,6 +28,8 @@ namespace AeroDriver.Core.Services
     [SupportedOSPlatform("windows")]
     public class PnpUtilDriverSource : IDriverUpdateSource
     {
+        private static readonly char[] LabelSeparators = [':', '：'];
+
         private readonly ILogger<PnpUtilDriverSource> _logger;
 
         public string SourceName => "pnputil";
@@ -52,12 +58,26 @@ namespace AeroDriver.Core.Services
         }
 
         /// <summary>
-        /// pnputil /enum-drivers /all でドライバーストア全体を列挙します
+        /// pnputil /enum-drivers でドライバーストア全体を列挙します。
+        /// 対応する Windows では XML 出力を使い、非対応の Windows ではテキスト出力を
+        /// ラベル名に依存しない順序と値の形から読み取ります。
         /// </summary>
         public async Task<IReadOnlyList<DriverInfo>> GetInstalledDriversAsync(
             CancellationToken cancellationToken = default)
         {
-            var output = await RunPnpUtilAsync(["/enum-drivers", "/all"], cancellationToken).ConfigureAwait(false);
+            var xmlOutput = await RunPnpUtilAsync(
+                ["/enum-drivers", "/format", "xml"], cancellationToken).ConfigureAwait(false);
+            var xmlDrivers = TryParseXmlEnumOutput(xmlOutput);
+            if (xmlDrivers != null)
+            {
+                _logger.LogInformation("pnputil から {Count} 件のドライバーを取得しました", xmlDrivers.Count);
+                return xmlDrivers;
+            }
+
+            // Windows 10 など /format xml を持たない pnputil ではテキスト出力になる。
+            // この出力は Microsoft がローカライズされると明記しているため、英語ラベルではなく
+            // エントリ内の行順と .inf/日付+バージョンという値の形だけを手がかりに読む。
+            var output = await RunPnpUtilAsync(["/enum-drivers"], cancellationToken).ConfigureAwait(false);
             return ParseEnumOutput(output);
         }
 
@@ -78,13 +98,16 @@ namespace AeroDriver.Core.Services
                 using var process = Process.Start(psi)
                     ?? throw new InvalidOperationException("pnputil.exe の起動に失敗しました");
 
-                var output = await process.StandardOutput.ReadToEndAsync(ct).ConfigureAwait(false);
+                var outputTask = process.StandardOutput.ReadToEndAsync(ct);
+                var errorTask = process.StandardError.ReadToEndAsync(ct);
+
                 await process.WaitForExitAsync(ct).ConfigureAwait(false);
+                var output = await outputTask.ConfigureAwait(false);
+                var error = await errorTask.ConfigureAwait(false);
 
                 if (process.ExitCode != 0)
                 {
-                    var err = await process.StandardError.ReadToEndAsync(ct).ConfigureAwait(false);
-                    _logger.LogWarning("pnputil 終了コード {Code}: {Error}", process.ExitCode, err);
+                    _logger.LogWarning("pnputil 終了コード {Code}: {Error}", process.ExitCode, error);
                 }
 
                 return output;
@@ -105,31 +128,26 @@ namespace AeroDriver.Core.Services
         }
 
         // テストから呼べるよう protected に（sealed でないため override 可能）
-    protected virtual IReadOnlyList<DriverInfo> ParseEnumOutputPublic(string output)
-        => ParseEnumOutput(output);
+        protected virtual IReadOnlyList<DriverInfo> ParseEnumOutputPublic(string output)
+            => ParseEnumOutput(output);
 
-    private IReadOnlyList<DriverInfo> ParseEnumOutput(string output)
+        private IReadOnlyList<DriverInfo> ParseEnumOutput(string output)
         {
+            var xmlDrivers = TryParseXmlEnumOutput(output);
+            if (xmlDrivers != null) return xmlDrivers;
+
             var drivers = new List<DriverInfo>();
             if (string.IsNullOrWhiteSpace(output)) return drivers;
 
-            // pnputil 出力は空行区切りのエントリ
-            // 例:
-            // Published Name:     oem0.inf
-            // Original Name:      nvlddmkm.inf
-            // Provider Name:      NVIDIA
-            // Class Name:         Display adapters
-            // Class GUID:         {4D36E968-E325-11CE-BFC1-08002BE10318}
-            // Driver Version:     10/27/2023 31.0.15.3699
-            // Signer Name:        Microsoft Windows Hardware Compatibility Publisher
-
+            // pnputil のテキスト出力は空行区切りのエントリ。
+            // ラベル文字列は Windows の表示言語で変わるため、ここではラベル名を見ない。
             var blocks = output.Split(
                 new[] { "\r\n\r\n", "\n\n" },
                 StringSplitOptions.RemoveEmptyEntries);
 
             foreach (var block in blocks)
             {
-                var driver = ParseBlock(block);
+                var driver = ParseTextBlock(block);
                 if (driver != null) drivers.Add(driver);
             }
 
@@ -137,44 +155,196 @@ namespace AeroDriver.Core.Services
             return drivers;
         }
 
-        private static DriverInfo? ParseBlock(string block)
+        private static IReadOnlyList<DriverInfo>? TryParseXmlEnumOutput(string output)
         {
-            var fields = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (string.IsNullOrWhiteSpace(output)) return null;
+            if (!output.TrimStart().StartsWith("<", StringComparison.Ordinal)) return null;
 
-            foreach (var line in block.Split('\n'))
+            try
             {
-                var colon = line.IndexOf(':');
-                if (colon < 0) continue;
-                var key = line[..colon].Trim();
-                var value = line[(colon + 1)..].Trim();
-                if (!string.IsNullOrEmpty(key)) fields[key] = value;
-            }
-
-            if (!fields.TryGetValue("Published Name", out var published)) return null;
-
-            var info = new DriverInfo
-            {
-                InfName = published,
-                DriverProviderName = fields.GetValueOrDefault("Provider Name"),
-                DeviceClass = fields.GetValueOrDefault("Class Name"),
-                UpdateSource = "pnputil",
-                IsWHQLCertified = fields.TryGetValue("Signer Name", out var signer) &&
-                                  signer.Contains("Microsoft Windows Hardware Compatibility",
-                                      StringComparison.OrdinalIgnoreCase),
-            };
-
-            // ドライバーバージョンと日付を分離 "MM/DD/YYYY X.X.X.X"
-            if (fields.TryGetValue("Driver Version", out var verLine))
-            {
-                var parts = verLine.Split(' ', 2, StringSplitOptions.TrimEntries);
-                if (parts.Length == 2)
+                var settings = new XmlReaderSettings
                 {
-                    if (DateTime.TryParse(parts[0], out var date)) info.DriverDate = date;
-                    info.DriverVersion = parts[1];
+                    DtdProcessing = DtdProcessing.Prohibit,
+                    IgnoreWhitespace = true,
+                };
+                using var stringReader = new StringReader(output);
+                using var reader = XmlReader.Create(stringReader, settings);
+                var root = XDocument.Load(reader).Root;
+                if (root == null || !NameIs(root, "pnputil")) return null;
+
+                var drivers = new List<DriverInfo>();
+                foreach (var element in root.Elements().Where(e => NameIs(e, "driver")))
+                {
+                    var published = GetAttributeValue(element, "DriverName", "PublishedName")
+                                    ?? GetElementValue(element, "DriverName", "PublishedName");
+                    if (string.IsNullOrWhiteSpace(published)) return null;
+
+                    var versionText = GetElementValue(element, "DriverVersion", "Version");
+                    var dateText = GetElementValue(element, "DriverDate", "Date");
+                    DateTime driverDate = default;
+                    string? driverVersion = null;
+
+                    if (!string.IsNullOrWhiteSpace(versionText))
+                    {
+                        if (TryParseDriverVersionAndDate(versionText, out var combinedDate, out var combinedVersion))
+                        {
+                            driverDate = combinedDate;
+                            driverVersion = combinedVersion;
+                        }
+                        else
+                        {
+                            driverVersion = versionText;
+                        }
+                    }
+                    if (!string.IsNullOrWhiteSpace(dateText) &&
+                        TryParseDriverDate(dateText, out var separateDate))
+                    {
+                        driverDate = separateDate;
+                    }
+
+                    var signer = GetElementValue(element, "SignerName", "Signer");
+                    drivers.Add(new DriverInfo
+                    {
+                        InfName = published,
+                        DriverProviderName = GetElementValue(element, "ProviderName", "Provider"),
+                        DeviceClass = GetElementValue(element, "ClassName", "Class"),
+                        DriverDate = driverDate,
+                        DriverVersion = driverVersion,
+                        UpdateSource = "pnputil",
+                        IsWHQLCertified = signer?.Contains(
+                            "Microsoft Windows Hardware Compatibility",
+                            StringComparison.OrdinalIgnoreCase) == true,
+                    });
                 }
+
+                return drivers;
+            }
+            catch (System.Xml.XmlException)
+            {
+                return null;
+            }
+        }
+
+        private static DriverInfo? ParseTextBlock(string block)
+        {
+            // 値だけを順序どおりに集める。ラベルはローカライズされるためキーとして使わない。
+            // 区切りは ASCII コロンと全角コロンの両方を許容する。
+            var values = new List<string>();
+            foreach (var rawLine in block.Split('\n'))
+            {
+                var line = rawLine.Trim();
+                var colon = line.IndexOfAny(LabelSeparators);
+                if (colon < 0 || string.IsNullOrWhiteSpace(line[..colon])) continue;
+                values.Add(line[(colon + 1)..].Trim());
             }
 
-            return info;
+            // 公開名はエントリの先頭に来る .inf 値。元の INF 名も .inf だが、
+            // 出力順では公開名が先なので最初の .inf を公開名として確定できる。
+            var publishedIndex = -1;
+            for (var i = 0; i < values.Count; i++)
+            {
+                if (!LooksLikeInfFileName(values[i])) continue;
+                publishedIndex = i;
+                break;
+            }
+            if (publishedIndex < 0) return null;
+
+            var providerIndex = publishedIndex + 1;
+            if (providerIndex < values.Count && LooksLikeInfFileName(values[providerIndex]))
+            {
+                // 新しい pnputil には Original Name 行がある。古い出力には無いため、
+                // 2 個目の .inf があるときだけプロバイダー位置を1つ送る。
+                providerIndex++;
+            }
+
+            var provider = providerIndex < values.Count ? values[providerIndex] : null;
+            var deviceClass = providerIndex + 1 < values.Count ? values[providerIndex + 1] : null;
+
+            // バージョン行は「日付 バージョン」という値の形で特定する。
+            // Class Version 等の追加行があっても日付を伴わないため混同しない。
+            var versionIndex = -1;
+            DateTime driverDate = default;
+            string? driverVersion = null;
+            for (var i = publishedIndex + 1; i < values.Count; i++)
+            {
+                if (!TryParseDriverVersionAndDate(values[i], out var parsedDate, out var parsedVersion)) continue;
+                versionIndex = i;
+                driverDate = parsedDate;
+                driverVersion = parsedVersion;
+                break;
+            }
+
+            // 署名者名はバージョン行の直後。空値でも行として残るため、
+            // 未署名(空)と属性行(Universal 等)を取り違えない。
+            var signer = versionIndex >= 0 && versionIndex + 1 < values.Count
+                ? values[versionIndex + 1]
+                : null;
+
+            return new DriverInfo
+            {
+                InfName = values[publishedIndex],
+                DriverProviderName = provider,
+                DeviceClass = deviceClass,
+                DriverDate = driverDate,
+                DriverVersion = driverVersion,
+                UpdateSource = "pnputil",
+                IsWHQLCertified = signer?.Contains(
+                    "Microsoft Windows Hardware Compatibility",
+                    StringComparison.OrdinalIgnoreCase) == true,
+            };
+        }
+
+        private static bool TryParseDriverVersionAndDate(
+            string value, out DateTime driverDate, out string driverVersion)
+        {
+            driverDate = default;
+            driverVersion = string.Empty;
+
+            var parts = value.Split(
+                new[] { ' ', '\t' },
+                StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            if (parts.Length < 2) return false;
+            if (!TryParseDriverDate(parts[0], out driverDate)) return false;
+
+            driverVersion = parts[^1];
+            return driverVersion.Any(char.IsDigit);
+        }
+
+        private static bool TryParseDriverDate(string value, out DateTime driverDate)
+        {
+            // pnputil は少なくとも英語/ドイツ語/日本語環境では MM/DD/YYYY を出す。
+            // まず invariant で読み、表示ロケール固有の形式になっている古い/将来の出力にだけ
+            // CurrentCulture をフォールバックとして使う。
+            if (DateTime.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.None, out driverDate))
+                return true;
+            return DateTime.TryParse(value, CultureInfo.CurrentCulture, DateTimeStyles.None, out driverDate);
+        }
+
+        private static bool LooksLikeInfFileName(string value)
+            => value.EndsWith(".inf", StringComparison.OrdinalIgnoreCase);
+
+        private static bool NameIs(XElement element, string name)
+            => string.Equals(element.Name.LocalName, name, StringComparison.OrdinalIgnoreCase);
+
+        private static string? GetElementValue(XElement parent, params string[] names)
+        {
+            foreach (var name in names)
+            {
+                var child = parent.Elements().FirstOrDefault(e => NameIs(e, name));
+                if (child != null) return child.Value.Trim();
+            }
+            return null;
+        }
+
+        private static string? GetAttributeValue(XElement element, params string[] names)
+        {
+            foreach (var name in names)
+            {
+                var attribute = element.Attributes().FirstOrDefault(
+                    a => string.Equals(a.Name.LocalName, name, StringComparison.OrdinalIgnoreCase));
+                if (attribute != null) return attribute.Value.Trim();
+            }
+            return null;
         }
     }
 }
