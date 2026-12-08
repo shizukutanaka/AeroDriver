@@ -225,6 +225,31 @@ Console.WriteLine("== PnpUtilDriverSource.ParseEnumOutput (pnputil /enum-drivers
         Check("XML version parsed", xml[0].DriverVersion == "31.0.15.3667", $"got {xml[0].DriverVersion}");
     }
 
+    var dtdXml = """
+        <?xml version="1.0"?>
+        <!DOCTYPE pnputil [ <!ENTITY expansion "x"> ]>
+        <pnputil>
+          <Driver DriverName="oem99.inf">
+            <ProviderName>&expansion;</ProviderName>
+          </Driver>
+        </pnputil>
+        """;
+    Check("XML with DTD is rejected", src.Probe(dtdXml).Count == 0);
+
+    var spacedOriginal = string.Join("\n", new[]{
+        "Published Name:     oem55.inf",
+        "Original Name:      vendor utility.inf",
+        "Provider Name:      Contoso Ltd.",
+        "Class Name:         System devices",
+        "Class GUID:         {4D36E97D-E325-11CE-BFC1-08002BE10318}",
+        "Driver Version:     03/04/2024 5.6.7.8",
+        "Signer Name:        Microsoft Windows Hardware Compatibility Publisher",
+        "",
+    });
+    var spaced = src.Probe(spacedOriginal);
+    Check("original INF name with spaces does not shift provider", spaced.Count == 1 && spaced[0].DriverProviderName == "Contoso Ltd.",
+        spaced.Count == 1 ? $"got {spaced[0].DriverProviderName}" : $"got {spaced.Count} entries");
+
     Check("empty output -> empty list", src.Probe("").Count == 0);
     Check("garbage output does not throw", src.Probe("no colons here at all\njust text").Count == 0);
 }

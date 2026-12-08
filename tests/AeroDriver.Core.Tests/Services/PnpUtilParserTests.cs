@@ -179,6 +179,30 @@ public class PnpUtilParserTests
     }
 
     [Fact]
+    public void ParseOutput_OriginalInfNameWithSpaces_KeepsProviderAndClassPositions()
+    {
+        const string output = """
+            Published Name:     oem9.inf
+            Original Name:      vendor utility.inf
+            Provider Name:      Contoso Ltd.
+            Class Name:         System devices
+            Class GUID:         {4D36E97D-E325-11CE-BFC1-08002BE10318}
+            Driver Version:     03/04/2024 5.6.7.8
+            Signer Name:        Microsoft Windows Hardware Compatibility Publisher
+
+            """;
+
+        var source = new TestablePnpUtilSource();
+        var drivers = source.ParsePublic(output);
+
+        drivers.Should().HaveCount(1);
+        drivers[0].InfName.Should().Be("oem9.inf");
+        drivers[0].DriverProviderName.Should().Be("Contoso Ltd.");
+        drivers[0].DeviceClass.Should().Be("System devices");
+        drivers[0].DriverVersion.Should().Be("5.6.7.8");
+    }
+
+    [Fact]
     public void ParseOutput_Xml_ReturnsEntriesAndFields()
     {
         var source = new TestablePnpUtilSource();
@@ -218,6 +242,23 @@ public class PnpUtilParserTests
         drivers[0].InfName.Should().Be("oem3.inf");
         drivers[0].DriverVersion.Should().Be("12.1.2.3");
         drivers[0].DriverDate.Should().Be(new DateTime(2024, 2, 3));
+    }
+
+    [Fact]
+    public void ParseOutput_XmlWithDtd_ReturnsEmpty()
+    {
+        const string xml = """
+            <?xml version="1.0"?>
+            <!DOCTYPE pnputil [ <!ENTITY expansion "x"> ]>
+            <pnputil>
+              <Driver DriverName="oem4.inf">
+                <ProviderName>&expansion;</ProviderName>
+              </Driver>
+            </pnputil>
+            """;
+
+        var source = new TestablePnpUtilSource();
+        source.ParsePublic(xml).Should().BeEmpty();
     }
 
     [Fact]

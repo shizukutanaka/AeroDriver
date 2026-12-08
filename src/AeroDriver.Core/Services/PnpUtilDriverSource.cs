@@ -2,10 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Runtime.Versioning;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Xml;
 using System.Xml.Linq;
 using AeroDriver.Core.Interfaces;
 using AeroDriver.Core.Models;
@@ -160,7 +162,14 @@ namespace AeroDriver.Core.Services
 
             try
             {
-                var root = XDocument.Parse(output).Root;
+                var settings = new XmlReaderSettings
+                {
+                    DtdProcessing = DtdProcessing.Prohibit,
+                    IgnoreWhitespace = true,
+                };
+                using var stringReader = new StringReader(output);
+                using var reader = XmlReader.Create(stringReader, settings);
+                var root = XDocument.Load(reader).Root;
                 if (root == null || !NameIs(root, "pnputil")) return null;
 
                 var drivers = new List<DriverInfo>();
@@ -312,8 +321,7 @@ namespace AeroDriver.Core.Services
         }
 
         private static bool LooksLikeInfFileName(string value)
-            => value.EndsWith(".inf", StringComparison.OrdinalIgnoreCase) &&
-               !value.Any(char.IsWhiteSpace);
+            => value.EndsWith(".inf", StringComparison.OrdinalIgnoreCase);
 
         private static bool NameIs(XElement element, string name)
             => string.Equals(element.Name.LocalName, name, StringComparison.OrdinalIgnoreCase);
