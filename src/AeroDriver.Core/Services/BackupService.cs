@@ -14,6 +14,26 @@ namespace AeroDriver.Core.Services
 {
     public class BackupService : IBackupService
     {
+        /// <summary>
+        /// pnputil (/export-driver, /add-driver) の標準出力として読み取る文字数の上限。
+        /// どちらの出力も対象パッケージ1件分の結果行だけであり、デバイスへの適用結果を
+        /// 含めても数十行規模しか出ない。1Mi文字は数万行分に相当するため正当な出力では
+        /// 到達せず、一方で無上限の読み取りは異常な出力を出す相手(別バイナリへの
+        /// 差し替え等)に対してメモリを際限なく消費するため、有界化する。
+        /// 列挙系の <see cref="PnpUtilDriverSource"/> が 16Mi なのはドライバーストア
+        /// 全体を相手にするためで、単一パッケージ操作のここでは実害に見合う
+        /// 小さな上限にする。
+        /// </summary>
+        internal const int MaxPnpUtilOutputChars = 1024 * 1024;
+
+        /// <summary>
+        /// pnputil の標準エラー出力として保持する文字数の上限。終了コード異常時の
+        /// 警告ログに使う診断情報で、通常は数行しか出ない
+        /// (<see cref="PnpUtilDriverSource"/> と同値)。上限を超えた分は読み捨てて
+        /// (パイプを詰まらせない)超過した事実だけを残す。
+        /// </summary>
+        internal const int MaxPnpUtilErrorChars = 64 * 1024;
+
         private readonly ILogger<BackupService> _logger;
         private readonly ISettingsService _settings;
         private readonly string _backupRoot;
@@ -143,23 +163,18 @@ namespace AeroDriver.Core.Services
                 using var process = Process.Start(psi);
                 if (process == null) return false;
 
-                // 標準出力・標準エラーの両方をリダイレクトしているため、WaitForExitAsync を
-                // 待つ前に読み取りを開始しておく必要がある。出力が OS のパイプバッファを
-                // 超えると子プロセスが書き込みでブロックし、未読のまま待機するとデッドロックする。
-                var stdOutTask = process.StandardOutput.ReadToEndAsync();
-                var stdErrTask = process.StandardError.ReadToEndAsync();
-
-                await process.WaitForExitAsync().ConfigureAwait(false);
+                // 読み取りは上限付きで両ストリーム並行に行う(上限なしの ReadToEndAsync だと
+                // 異常な出力でメモリを際限なく消費する。上限超過は例外として表面化させ、
+                // ExportDriverFilesAsync の catch がエラーとして記録して false を返す)
+                var (_, error) = await RunPnpUtilToCompletionAsync(process).ConfigureAwait(false);
 
                 if (process.ExitCode != 0)
                 {
-                    var err = await stdErrTask.ConfigureAwait(false);
                     _logger.LogWarning("pnputil /export-driver 終了コード {Code}: {Error}",
-                        process.ExitCode, err);
+                        process.ExitCode, error);
                     return false;
                 }
 
-                await stdOutTask.ConfigureAwait(false);
                 return Directory.EnumerateFileSystemEntries(destination).Any();
             }
             catch (Exception ex)
@@ -320,15 +335,10 @@ namespace AeroDriver.Core.Services
             using var process = Process.Start(psi);
             if (process == null) return false;
 
-            // 標準出力・標準エラーの両方をリダイレクトしているため、片方だけを読み取って
-            // 完了を待つと、未読のパイプがバッファを埋めた際に子プロセスがブロックし
-            // デッドロックする。両ストリームの読み取りを並行して開始してから待機する。
-            var stdOutTask = process.StandardOutput.ReadToEndAsync();
-            var stdErrTask = process.StandardError.ReadToEndAsync();
-
-            var output = await stdOutTask.ConfigureAwait(false);
-            await stdErrTask.ConfigureAwait(false);
-            await process.WaitForExitAsync().ConfigureAwait(false);
+            // 読み取りは上限付きで両ストリーム並行に行う(上限なしの ReadToEndAsync だと
+            // 異常な出力でメモリを際限なく消費する。上限超過は例外として表面化させ、
+            // 呼び出し側 RestoreDriverAsync の catch がエラーとして記録して false を返す)
+            var (output, _) = await RunPnpUtilToCompletionAsync(process).ConfigureAwait(false);
 
             // 3010(再起動が必要)・1641(再起動開始済み)は pnputil の「成功」コード。
             // 0 以外を一律に失敗とすると、実際には復元できているのに失敗と報告してしまう
@@ -354,6 +364,76 @@ namespace AeroDriver.Core.Services
             // かつてこれを必要条件にしていたため、他言語環境では復元に成功していても
             // 失敗と報告されていた（成功を失敗に変えることしかできない検査だった）。
             return true;
+        }
+
+        /// <summary>
+        /// pnputil プロセスの stdout / stderr を上限付きで読み切り、終了を待ちます。
+        /// 両ストリームのリダイレクトが有効なため、読み取りは終了を待つ前に両方とも
+        /// 並行して開始します(片方だけを読んで待つと、未読のパイプがバッファを
+        /// 埋めた際に子プロセスがブロックしデッドロックする)。
+        /// stdout が上限を超えると読み取りが先に失敗し、子プロセスはパイプ書き込みで
+        /// ブロックし続けるため、終了を待ち続けると進まなくなります。その場合は
+        /// 子プロセスを止めてから読み取り側の例外を伝播させます
+        /// (<see cref="PnpUtilDriverSource"/> の RunPnpUtilAsync と同じ型)。
+        /// </summary>
+        private async Task<(string Output, string Error)> RunPnpUtilToCompletionAsync(Process process)
+        {
+            var readTask = ReadProcessStreamsAsync(
+                process.StandardOutput, process.StandardError, CancellationToken.None);
+            var exitTask = process.WaitForExitAsync();
+
+            var completed = await Task.WhenAny(exitTask, readTask).ConfigureAwait(false);
+            if (completed == readTask && readTask.IsFaulted)
+            {
+                if (readTask.Exception?.InnerException is PnpUtilOutputTooLargeException)
+                    TryKillPnpUtil(process);
+                await readTask.ConfigureAwait(false);
+            }
+
+            await exitTask.ConfigureAwait(false);
+            var (output, error, errorOverflowed) = await readTask.ConfigureAwait(false);
+
+            if (errorOverflowed)
+            {
+                _logger.LogWarning(
+                    "pnputil の標準エラー出力が上限 {MaxChars} 文字を超えたため、超過分を破棄しました",
+                    MaxPnpUtilErrorChars);
+            }
+
+            return (output, error);
+        }
+
+        /// <summary>
+        /// 子プロセスの stdout / stderr を並行に読み切ります。stdout は
+        /// <see cref="MaxPnpUtilOutputChars"/>、stderr は <see cref="MaxPnpUtilErrorChars"/>
+        /// を上限とし、stdout の上限超過は <see cref="PnpUtilOutputTooLargeException"/>、
+        /// stderr の上限超過は ErrorOverflowed フラグで返します。読み取り自体の
+        /// 実装は <see cref="PnpUtilDriverSource"/> の上限付きヘルパーを再利用します。
+        /// </summary>
+        internal static async Task<(string Output, string Error, bool ErrorOverflowed)>
+            ReadProcessStreamsAsync(
+                TextReader standardOutput, TextReader standardError, CancellationToken ct)
+        {
+            var outputTask = PnpUtilDriverSource.ReadToEndCappedAsync(
+                standardOutput, MaxPnpUtilOutputChars, ct);
+            var errorTask = PnpUtilDriverSource.ReadToEndCappedDrainingAsync(
+                standardError, MaxPnpUtilErrorChars, ct);
+            var output = await outputTask.ConfigureAwait(false);
+            var (error, errorOverflowed) = await errorTask.ConfigureAwait(false);
+            return (output, error, errorOverflowed);
+        }
+
+        private static void TryKillPnpUtil(Process process)
+        {
+            try
+            {
+                if (!process.HasExited) process.Kill(entireProcessTree: false);
+            }
+            catch (Exception)
+            {
+                // 終了済み・権限不足など。呼び出し側へ元の例外を伝播させることが
+                // 本筋であり、ここでの失敗は握りつぶす
+            }
         }
 
         public async Task CleanupOldBackupsAsync(int maxGenerations)
