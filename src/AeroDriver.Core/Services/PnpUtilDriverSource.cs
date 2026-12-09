@@ -5,6 +5,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.Versioning;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Xml;
@@ -28,6 +29,25 @@ namespace AeroDriver.Core.Services
     [SupportedOSPlatform("windows")]
     public class PnpUtilDriverSource : IDriverUpdateSource
     {
+        /// <summary>
+        /// pnputil の標準出力（/enum-drivers の列挙結果）として読み取る文字数の上限。
+        /// 1ドライバーあたりの出力はテキスト形式で約0.5KB、XML形式でも約2KBのため、
+        /// 16Mi文字はテキストで約3万件・XMLでも約8千件のドライバーに相当し、
+        /// ドライバーストアが肥大化した環境でも通常は到達しない。一方で無上限の
+        /// 読み取りは異常な出力を出す相手（別バイナリへの差し替え等）に対して
+        /// メモリを際限なく消費するため、上限で打ち切ってエラーにする。
+        /// </summary>
+        internal const int MaxPnpUtilOutputChars = 16 * 1024 * 1024;
+
+        /// <summary>
+        /// pnputil の標準エラー出力として保持する文字数の上限。標準エラーは
+        /// 終了コード異常時の警告ログに使う診断情報で、通常は数行しか出ない。
+        /// 上限を超えた分は読み捨てて（パイプを詰まらせない）超過した事実だけを残す。
+        /// </summary>
+        internal const int MaxPnpUtilErrorChars = 64 * 1024;
+
+        private const int StreamReadChunkChars = 8192;
+
         private static readonly char[] LabelSeparators = [':', '：'];
 
         private readonly ILogger<PnpUtilDriverSource> _logger;
@@ -98,12 +118,33 @@ namespace AeroDriver.Core.Services
                 using var process = Process.Start(psi)
                     ?? throw new InvalidOperationException("pnputil.exe の起動に失敗しました");
 
-                var outputTask = process.StandardOutput.ReadToEndAsync(ct);
-                var errorTask = process.StandardError.ReadToEndAsync(ct);
+                // stdout / stderr は終了を待つ前に両方とも並行して読み始める。
+                // 片方だけを読んで待つと、未読側のパイプバッファが満杯になった時点で
+                // 子プロセスが書き込みでブロックし、デッドロックする。
+                var readTask = ReadProcessStreamsAsync(
+                    process.StandardOutput, process.StandardError, ct);
+                var exitTask = process.WaitForExitAsync(ct);
 
-                await process.WaitForExitAsync(ct).ConfigureAwait(false);
-                var output = await outputTask.ConfigureAwait(false);
-                var error = await errorTask.ConfigureAwait(false);
+                // stdout が上限を超えると読み取りが先に失敗し、子プロセスはパイプ
+                // 書き込みでブロックし続けるため、終了を待ち続けると進まなくなる。
+                // その場合は子プロセスを止めてから読み取り側の例外を伝播させる。
+                var completed = await Task.WhenAny(exitTask, readTask).ConfigureAwait(false);
+                if (completed == readTask && readTask.IsFaulted)
+                {
+                    if (readTask.Exception?.InnerException is PnpUtilOutputTooLargeException)
+                        TryKill(process);
+                    await readTask.ConfigureAwait(false);
+                }
+
+                await exitTask.ConfigureAwait(false);
+                var (output, error, errorOverflowed) = await readTask.ConfigureAwait(false);
+
+                if (errorOverflowed)
+                {
+                    _logger.LogWarning(
+                        "pnputil の標準エラー出力が上限 {MaxChars} 文字を超えたため、超過分を破棄しました",
+                        MaxPnpUtilErrorChars);
+                }
 
                 if (process.ExitCode != 0)
                 {
@@ -119,12 +160,109 @@ namespace AeroDriver.Core.Services
                 // 解釈してしまい、キャンセルが成功に化ける。CLAUDE.md 規則3のとおり再スローする
                 throw;
             }
+            catch (PnpUtilOutputTooLargeException ex)
+            {
+                // 上限超過を string.Empty に化けさせると不完全な列挙が「ドライバー0件」
+                // という正常な結果に見えてしまう。規則3と同旨で、エラーとして伝播させる
+                _logger.LogError(ex, "pnputil の出力が上限を超えたため列挙を中止しました: {Args}",
+                    string.Join(" ", args));
+                throw;
+            }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "pnputil.exe の実行中にエラーが発生しました: {Args}",
                     string.Join(" ", args));
                 return string.Empty;
             }
+        }
+
+        private static void TryKill(Process process)
+        {
+            try
+            {
+                if (!process.HasExited) process.Kill(entireProcessTree: false);
+            }
+            catch (Exception)
+            {
+                // 終了済み・権限不足など。呼び出し側へ元の例外を伝播させることが
+                // 本筋であり、ここでの失敗は握りつぶす
+            }
+        }
+
+        /// <summary>
+        /// 子プロセスの stdout / stderr を並行に読み切ります。stdout は
+        /// <see cref="MaxPnpUtilOutputChars"/>、stderr は <see cref="MaxPnpUtilErrorChars"/>
+        /// を上限とし、stdout の上限超過は <see cref="PnpUtilOutputTooLargeException"/>、
+        /// stderr の上限超過は ErrorOverflowed フラグで返します。
+        /// </summary>
+        internal static async Task<(string Output, string Error, bool ErrorOverflowed)>
+            ReadProcessStreamsAsync(
+                TextReader standardOutput, TextReader standardError, CancellationToken ct)
+        {
+            var outputTask = ReadToEndCappedAsync(standardOutput, MaxPnpUtilOutputChars, ct);
+            var errorTask = ReadToEndCappedDrainingAsync(standardError, MaxPnpUtilErrorChars, ct);
+            var output = await outputTask.ConfigureAwait(false);
+            var (error, errorOverflowed) = await errorTask.ConfigureAwait(false);
+            return (output, error, errorOverflowed);
+        }
+
+        /// <summary>
+        /// reader を最大 maxChars 文字まで読み切ります。上限を超えた場合は
+        /// 途中までの内容を正常な結果として返さず、例外にします。
+        /// </summary>
+        internal static async Task<string> ReadToEndCappedAsync(
+            TextReader reader, int maxChars, CancellationToken ct)
+        {
+            var buffer = new char[StreamReadChunkChars];
+            var builder = new StringBuilder(Math.Min(maxChars, StreamReadChunkChars * 4));
+            while (true)
+            {
+                var read = await reader.ReadAsync(
+                    buffer.AsMemory(0, buffer.Length), ct).ConfigureAwait(false);
+                if (read == 0) break;
+                if (builder.Length + read > maxChars)
+                {
+                    throw new PnpUtilOutputTooLargeException(
+                        $"出力が読み取り上限 {maxChars} 文字を超えました");
+                }
+                builder.Append(buffer, 0, read);
+            }
+            return builder.ToString();
+        }
+
+        /// <summary>
+        /// reader を最後まで読みますが、保持するのは最大 maxChars 文字までで、
+        /// 超過分は読み捨てます（読み捨てないとパイプが詰まって書き手が止まる）。
+        /// 超過したかどうかを戻り値のフラグで返します。
+        /// </summary>
+        internal static async Task<(string Text, bool Overflowed)> ReadToEndCappedDrainingAsync(
+            TextReader reader, int maxChars, CancellationToken ct)
+        {
+            var buffer = new char[StreamReadChunkChars];
+            var builder = new StringBuilder(Math.Min(maxChars, StreamReadChunkChars * 4));
+            var overflowed = false;
+            while (true)
+            {
+                var read = await reader.ReadAsync(
+                    buffer.AsMemory(0, buffer.Length), ct).ConfigureAwait(false);
+                if (read == 0) break;
+                var room = maxChars - builder.Length;
+                if (room <= 0)
+                {
+                    overflowed = true;
+                    continue;
+                }
+                if (read > room)
+                {
+                    builder.Append(buffer, 0, room);
+                    overflowed = true;
+                }
+                else
+                {
+                    builder.Append(buffer, 0, read);
+                }
+            }
+            return (builder.ToString(), overflowed);
         }
 
         // テストから呼べるよう protected に（sealed でないため override 可能）
@@ -345,6 +483,18 @@ namespace AeroDriver.Core.Services
                 if (attribute != null) return attribute.Value.Trim();
             }
             return null;
+        }
+    }
+
+    /// <summary>
+    /// pnputil の出力が読み取り上限を超えたことを表します。不完全な出力を
+    /// 正常な列挙結果として解析しないよう、通常の実行エラー（string.Empty で
+    /// 握りつぶす経路）とは区別して呼び出し側へ伝播させます。
+    /// </summary>
+    internal sealed class PnpUtilOutputTooLargeException : InvalidOperationException
+    {
+        public PnpUtilOutputTooLargeException(string message) : base(message)
+        {
         }
     }
 }
