@@ -46,6 +46,8 @@ CLI 終了コードは `ExitSuccess=0`（成功）、`ExitFailure=1`（実行失
 | 機能 | 到達方法 | 識別子 | 備考 |
 |---|---|---|---|
 | 更新ソースの統合 | `CheckForUpdatesAsync` | `PnpUtilDriverSource` / `WindowsUpdateAgentSource` / `IDriverUpdateSource` | 2ソースを並列問い合わせ。片方の失敗は警告ログ＋空結果で他方を止めない |
+| 更新候補の絞り込み | `CheckForUpdatesAsync` | `BuildInstalledIndex` / `VersionHelper.IsNewer` / `DriverInfo.IsBeta` | HardwareID が一致し、インストール済みより新しい候補だけを返す。同一 HardwareID は最新版1件に畳む。ベータは `IncludeBetaDrivers` が false の既定では除外 |
+| WHQL/WDAC の事前警告 | `InstallDriverUpdateWithResultAsync` | `WdacHelper.GetStatus` / `WdacStatus` / `IsKernelEnforced` / `IsWHQLCertified` | 非WHQLでは警告を出す。WDAC カーネル強制時はブロック可能性を警告し、監査モードはログに記す。アプリ側は警告どまりでインストール可否を変えない |
 | インストール順序の決定 | `CheckForUpdatesAsync` | `DriverInstallOrder.Sort` / `GetPriority` | ヒューリスティック。システム基盤・ストレージ・バスを先に、GPU (`DISPLAY`) を最後にする |
 | 実ファイルバックアップ | `BackupDriverAsync` / インストール前の自動バックアップ | `BackupService.BackupDriverAsync` / `ExportDriverFilesAsync` | `pnputil /export-driver` で INF/SYS/付属ファイルを退避。失敗時はメタデータのみ |
 | 実ファイル復元 | `RollbackDriverAsync` | `BackupService.RestoreDriverAsync` / `ReinstallDriverFileAsync` | `pnputil /add-driver /install` で復元。復元前にバックアップ内全ファイルを BYOVD 照合 |
