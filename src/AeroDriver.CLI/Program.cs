@@ -7,6 +7,7 @@ using AeroDriver.Core;
 using AeroDriver.Core.Helpers;
 using AeroDriver.Core.Interfaces;
 using AeroDriver.Core.Models;
+using AeroDriver.Core.Services;
 using AeroDriver.Languages.Services;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -64,6 +65,16 @@ namespace AeroDriver.CLI
             var scanCommand = new Command("scan", "システム内のドライバーをスキャンします");
             scanCommand.SetHandler(async () =>
                 Environment.ExitCode = await RunScanAsync(serviceProvider));
+
+            var inventoryBaselineOption = new Option<string?>("--baseline",
+                lang.GetString("Cli_InventoryBaselineOption"));
+            var inventoryUpdateBaselineOption = new Option<bool>("--update-baseline",
+                lang.GetString("Cli_InventoryUpdateBaselineOption"));
+            var inventoryCommand = new Command("inventory", lang.GetString("Cli_InventoryDescription"))
+            { inventoryBaselineOption, inventoryUpdateBaselineOption };
+            inventoryCommand.SetHandler(async (string? baseline, bool updateBaseline) =>
+                Environment.ExitCode = await RunInventoryAsync(serviceProvider, baseline, updateBaseline),
+                inventoryBaselineOption, inventoryUpdateBaselineOption);
 
             var installAllOption = new Option<bool>("--install-all",
                 "確認された更新をインストール推奨順（チップセット→…→GPU）で一括インストールします（管理者権限が必要）");
@@ -129,6 +140,7 @@ namespace AeroDriver.CLI
 
             rootCommand.AddCommand(configCommand);
             rootCommand.AddCommand(scanCommand);
+            rootCommand.AddCommand(inventoryCommand);
             rootCommand.AddCommand(updateCommand);
             rootCommand.AddCommand(installCommand);
             rootCommand.AddCommand(rollbackCommand);
@@ -238,6 +250,86 @@ namespace AeroDriver.CLI
                 logger.LogError(ex, "ドライバースキャン中にエラーが発生しました");
                 return ExitFailure;
             }
+        }
+
+        /// <summary>
+        /// ドライバーパッケージ棚卸しを PnPUtil の XML 構造化出力から取得し、
+        /// 基準スナップショットと差分で表示する。初回は現在値を基準として保存する。
+        /// </summary>
+        private static async Task<int> RunInventoryAsync(
+            IServiceProvider serviceProvider, string? baselinePath, bool updateBaseline)
+        {
+            var lang = serviceProvider.GetRequiredService<ILanguageService>();
+            using var scope = serviceProvider.CreateScope();
+            var logger = scope.ServiceProvider.GetRequiredService<ILogger<DriverInventoryService>>();
+            var inventory = scope.ServiceProvider.GetRequiredService<DriverInventoryService>();
+
+            try
+            {
+                var fullPath = Path.GetFullPath(string.IsNullOrWhiteSpace(baselinePath)
+                    ? DriverInventoryService.GetDefaultBaselinePath()
+                    : baselinePath);
+
+                var current = await inventory.CaptureAsync();
+                var baseline = await inventory.LoadSnapshotAsync(fullPath);
+
+                if (baseline == null)
+                {
+                    await inventory.SaveSnapshotAsync(current, fullPath);
+                    Console.WriteLine($"{lang.GetString("Cli_InventoryBaselineCreated")}: {fullPath}");
+                    Console.WriteLine(lang.GetString("Cli_InventoryDiffCaveat"));
+                    return ExitSuccess;
+                }
+
+                var diff = inventory.Compare(current, baseline);
+                if (!diff.HasChanges)
+                {
+                    Console.WriteLine(lang.GetString("Cli_InventoryNoChanges"));
+                }
+                else
+                {
+                    Console.WriteLine(
+                        $"{lang.GetString("Cli_InventoryChanges")}: " +
+                        $"{lang.GetString("Cli_InventoryAdded")} {diff.Added.Count}, " +
+                        $"{lang.GetString("Cli_InventoryRemoved")} {diff.Removed.Count}, " +
+                        $"{lang.GetString("Cli_InventoryChanged")} {diff.Changed.Count}");
+
+                    foreach (var entry in diff.Added)
+                        WriteInventoryEntry(lang.GetString("Cli_InventoryAdded"), entry);
+                    foreach (var entry in diff.Removed)
+                        WriteInventoryEntry(lang.GetString("Cli_InventoryRemoved"), entry);
+                    foreach (var change in diff.Changed)
+                    {
+                        Console.WriteLine(
+                            $"  {lang.GetString("Cli_InventoryChanged")}: {change.Current.InfName} | " +
+                            $"{change.Baseline.DriverVersion ?? "?"} -> {change.Current.DriverVersion ?? "?"} | " +
+                            $"{change.Current.DriverProviderName ?? "?"}");
+                    }
+                }
+
+                Console.WriteLine(lang.GetString("Cli_InventoryDiffCaveat"));
+                Console.WriteLine($"{lang.GetString("Cli_InventoryBaseline")}: {fullPath}");
+
+                if (updateBaseline)
+                {
+                    await inventory.SaveSnapshotAsync(current, fullPath);
+                    Console.WriteLine(lang.GetString("Cli_InventoryBaselineUpdated"));
+                }
+
+                return ExitSuccess;
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"{lang.GetString("Cli_InventoryFailed")}: {ex.Message}");
+                logger.LogError(ex, "ドライバーパッケージ棚卸し中にエラーが発生しました");
+                return ExitFailure;
+            }
+        }
+
+        private static void WriteInventoryEntry(string label, DriverInventoryEntry entry)
+        {
+            Console.WriteLine(
+                $"  {label}: {entry.InfName} | {entry.DriverVersion ?? "?"} | {entry.DriverProviderName ?? "?"}");
         }
 
         /// <summary>
@@ -473,6 +565,8 @@ namespace AeroDriver.CLI
                 DriverInstallResult.NoDownloadUrl         => "Install_NoDownloadUrl",
                 DriverInstallResult.InsecureDownloadUrl   => "Install_InsecureUrl",
                 DriverInstallResult.DownloadFailed        => "Install_DownloadFailed",
+                DriverInstallResult.HashMismatch          => "Install_HashMismatch",
+                DriverInstallResult.NotNewerThanInstalled => "Install_NotNewerThanInstalled",
                 DriverInstallResult.SignatureInvalid      => "Install_SignatureInvalid",
                 DriverInstallResult.KnownVulnerableDriver => "Install_KnownVulnerable",
                 DriverInstallResult.InstallerFailed       => "Install_InstallerFailed",

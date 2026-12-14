@@ -18,10 +18,13 @@
     <Compile Include="../../src/AeroDriver.Core/Helpers/InstallerExitCode.cs" />
     <Compile Include="../../src/AeroDriver.Core/Helpers/VersionHelper.cs" />
     <Compile Include="../../src/AeroDriver.Core/Helpers/DriverInstallOrder.cs" />
+    <Compile Include="../../src/AeroDriver.Core/Helpers/DriverInventoryComparer.cs" />
+    <Compile Include="../../src/AeroDriver.Core/Helpers/DownloadHashHelper.cs" />
     <Compile Include="../../src/AeroDriver.Core/Helpers/WqlSanitizer.cs" />
     <Compile Include="../../src/AeroDriver.Core/Models/DriverInstallResult.cs" />
     <Compile Include="../../src/AeroDriver.Core/Models/DriverInfo.cs" />
     <Compile Include="../../src/AeroDriver.Core/Models/InstallHistoryEntry.cs" />
+    <Compile Include="../../src/AeroDriver.Core/Models/DriverInventory.cs" />
     <!-- ILogger のみに依存するサービス/ヘルパー（WMI・COM 非依存のもの） -->
     <Compile Include="../../src/AeroDriver.Core/Interfaces/IInstallHistoryService.cs" />
     <Compile Include="../../src/AeroDriver.Core/Interfaces/ISettingsService.cs" />
@@ -37,6 +40,7 @@
     <Compile Include="../../src/AeroDriver.Core/Interfaces/IDriverUpdateSource.cs" />
     <Compile Include="../../src/AeroDriver.Core/Interfaces/IBackupService.cs" />
     <Compile Include="../../src/AeroDriver.Core/Services/PnpUtilDriverSource.cs" />
+    <Compile Include="../../src/AeroDriver.Core/Services/ResumableFileDownloader.cs" />
     <Compile Include="../../src/AeroDriver.Core/Services/WindowsUpdateAgentSource.cs" />
     <Compile Include="../../src/AeroDriver.Core/Services/BackupService.cs" />
   </ItemGroup>

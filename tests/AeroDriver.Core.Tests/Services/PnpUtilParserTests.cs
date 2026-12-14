@@ -91,15 +91,15 @@ public class PnpUtilParserTests
     public void ParseOutput_ReturnsCorrectCount()
     {
         var source = new TestablePnpUtilSource();
-        var drivers = source.ParsePublic(SampleOutput);
-        drivers.Should().HaveCount(3);
+        var drivers = source.ParsePublic(XmlSampleOutput);
+        drivers.Should().HaveCount(2);
     }
 
     [Fact]
     public void ParseOutput_ExtractsDriverVersion()
     {
         var source = new TestablePnpUtilSource();
-        var drivers = source.ParsePublic(SampleOutput);
+        var drivers = source.ParsePublic(XmlSampleOutput);
         drivers[0].DriverVersion.Should().Be("31.0.15.3699");
     }
 
@@ -107,7 +107,7 @@ public class PnpUtilParserTests
     public void ParseOutput_ExtractsDriverDate()
     {
         var source = new TestablePnpUtilSource();
-        var drivers = source.ParsePublic(SampleOutput);
+        var drivers = source.ParsePublic(XmlSampleOutput);
         drivers[0].DriverDate.Should().Be(new DateTime(2023, 10, 27));
     }
 
@@ -115,48 +115,40 @@ public class PnpUtilParserTests
     public void ParseOutput_ExtractsProviderName()
     {
         var source = new TestablePnpUtilSource();
-        var drivers = source.ParsePublic(SampleOutput);
+        var drivers = source.ParsePublic(XmlSampleOutput);
         drivers[0].DriverProviderName.Should().Be("NVIDIA");
-        drivers[1].DriverProviderName.Should().Be("Qualcomm");
+        drivers[1].DriverProviderName.Should().Be("SomeVendor");
     }
 
     [Fact]
     public void ParseOutput_DetectsWhqlSignedDriver()
     {
         var source = new TestablePnpUtilSource();
-        var drivers = source.ParsePublic(SampleOutput);
+        var drivers = source.ParsePublic(XmlSampleOutput);
         drivers[0].IsWHQLCertified.Should().BeTrue();
-        drivers[1].IsWHQLCertified.Should().BeTrue();
-        drivers[2].IsWHQLCertified.Should().BeFalse(); // 空の Signer
+        drivers[1].IsWHQLCertified.Should().BeFalse(); // 空の Signer
     }
 
     [Fact]
     public void ParseOutput_ExtractsInfName()
     {
         var source = new TestablePnpUtilSource();
-        var drivers = source.ParsePublic(SampleOutput);
+        var drivers = source.ParsePublic(XmlSampleOutput);
         drivers[0].InfName.Should().Be("oem0.inf");
     }
 
     [Fact]
-    public void ParseOutput_JapaneseLabels_ReturnsEntriesAndFields()
+    public void ParseOutput_JapaneseTextOutput_IsNotMachineProcessed()
     {
         var source = new TestablePnpUtilSource();
-        var drivers = source.ParsePublic(JapaneseSampleOutput);
 
-        drivers.Should().HaveCount(2);
-        drivers[0].InfName.Should().Be("oem15.inf");
-        drivers[0].DriverProviderName.Should().Be("Goodix");
-        drivers[0].DeviceClass.Should().Be("Biometric");
-        drivers[0].DriverVersion.Should().Be("2.0.53.220");
-        drivers[0].DriverDate.Should().Be(new DateTime(2019, 8, 2));
-        drivers[0].IsWHQLCertified.Should().BeTrue();
-        drivers[1].InfName.Should().Be("oem16.inf");
-        drivers[1].IsWHQLCertified.Should().BeFalse();
+        // Microsoft は既定/テキスト出力がローカライズされ変わり得ることを明記している。
+        // 過去の順序ヒューリスティックで機械処理せず、XML として解釈できない入力は採用しない
+        source.ParsePublic(JapaneseSampleOutput).Should().BeEmpty();
     }
 
     [Fact]
-    public void ParseOutput_LegacyTextLayout_ReturnsEntry()
+    public void ParseOutput_LegacyTextLayout_IsNotMachineProcessed()
     {
         const string legacyOutput = """
             Published name :     oem8.inf
@@ -168,18 +160,18 @@ public class PnpUtilParserTests
             """;
 
         var source = new TestablePnpUtilSource();
-        var drivers = source.ParsePublic(legacyOutput);
-
-        drivers.Should().HaveCount(1);
-        drivers[0].InfName.Should().Be("oem8.inf");
-        drivers[0].DriverProviderName.Should().Be("HP");
-        drivers[0].DeviceClass.Should().Be("Monitors");
-        drivers[0].DriverVersion.Should().Be("2.2.0.0");
-        drivers[0].DriverDate.Should().Be(new DateTime(2013, 7, 25));
+        source.ParsePublic(legacyOutput).Should().BeEmpty();
     }
 
     [Fact]
-    public void ParseOutput_OriginalInfNameWithSpaces_KeepsProviderAndClassPositions()
+    public void ParseOutput_EnglishTextOutput_IsNotMachineProcessed()
+    {
+        var source = new TestablePnpUtilSource();
+        source.ParsePublic(SampleOutput).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void ParseOutput_TextOutputWithSpaces_IsNotMachineProcessed()
     {
         const string output = """
             Published Name:     oem9.inf
@@ -193,13 +185,7 @@ public class PnpUtilParserTests
             """;
 
         var source = new TestablePnpUtilSource();
-        var drivers = source.ParsePublic(output);
-
-        drivers.Should().HaveCount(1);
-        drivers[0].InfName.Should().Be("oem9.inf");
-        drivers[0].DriverProviderName.Should().Be("Contoso Ltd.");
-        drivers[0].DeviceClass.Should().Be("System devices");
-        drivers[0].DriverVersion.Should().Be("5.6.7.8");
+        source.ParsePublic(output).Should().BeEmpty();
     }
 
     [Fact]

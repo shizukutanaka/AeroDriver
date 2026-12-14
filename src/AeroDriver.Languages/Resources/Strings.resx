@@ -280,4 +280,49 @@
   <data name="Error_WindowsOnly" xml:space="preserve">
     <value>This tool requires Windows. Driver enumeration uses WMI, pnputil and the Windows Update Agent</value>
   </data>
+  <data name="Cli_InventoryBaselineOption" xml:space="preserve">
+    <value>Baseline snapshot file path</value>
+  </data>
+  <data name="Cli_InventoryUpdateBaselineOption" xml:space="preserve">
+    <value>Replace the baseline with the current inventory after comparison</value>
+  </data>
+  <data name="Cli_InventoryDescription" xml:space="preserve">
+    <value>Compare the driver package inventory with a baseline snapshot</value>
+  </data>
+  <data name="Cli_InventoryBaselineCreated" xml:space="preserve">
+    <value>Driver package inventory baseline created</value>
+  </data>
+  <data name="Cli_InventoryDiffCaveat" xml:space="preserve">
+    <value>No difference means no change from the baseline; it is not proof that a package is absent</value>
+  </data>
+  <data name="Cli_InventoryNoChanges" xml:space="preserve">
+    <value>No driver package changes since the baseline</value>
+  </data>
+  <data name="Cli_InventoryChanges" xml:space="preserve">
+    <value>Driver package changes since the baseline</value>
+  </data>
+  <data name="Cli_InventoryAdded" xml:space="preserve">
+    <value>Added</value>
+  </data>
+  <data name="Cli_InventoryRemoved" xml:space="preserve">
+    <value>Removed</value>
+  </data>
+  <data name="Cli_InventoryChanged" xml:space="preserve">
+    <value>Changed</value>
+  </data>
+  <data name="Cli_InventoryBaseline" xml:space="preserve">
+    <value>Baseline</value>
+  </data>
+  <data name="Cli_InventoryBaselineUpdated" xml:space="preserve">
+    <value>Driver package inventory baseline updated</value>
+  </data>
+  <data name="Cli_InventoryFailed" xml:space="preserve">
+    <value>Failed to inspect the driver package inventory</value>
+  </data>
+  <data name="Install_HashMismatch" xml:space="preserve">
+    <value>The downloaded file hash does not match the expected hash</value>
+  </data>
+  <data name="Install_NotNewerThanInstalled" xml:space="preserve">
+    <value>The candidate is not newer than the installed driver</value>
+  </data>
 </root>

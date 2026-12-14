@@ -157,11 +157,11 @@ Console.WriteLine("== SystemRestoreHelper (non-Windows no-op) ==");
 }
 
 
-Console.WriteLine("== PnpUtilDriverSource.ParseEnumOutput (pnputil /enum-drivers output) ==");
+Console.WriteLine("== PnpUtilDriverSource.ParseEnumOutput (pnputil /enum-drivers structured XML only) ==");
 {
     // ParseEnumOutputPublic は protected virtual なので、テスト用サブクラス経由で叩く
     var src = new ProbePnpUtil(Microsoft.Extensions.Logging.Abstractions.NullLogger<AeroDriver.Core.Services.PnpUtilDriverSource>.Instance);
-    var sample = string.Join("\n", new[]{
+    var englishText = string.Join("\n", new[]{
         "Published Name:     oem12.inf",
         "Original Name:      nv_dispi.inf",
         "Provider Name:      NVIDIA",
@@ -170,24 +170,10 @@ Console.WriteLine("== PnpUtilDriverSource.ParseEnumOutput (pnputil /enum-drivers
         "Driver Version:     01/15/2026 31.0.15.3667",
         "Signer Name:        Microsoft Windows Hardware Compatibility Publisher",
         "",
-        "Published Name:     oem34.inf",
-        "Original Name:      e1d68x64.inf",
-        "Provider Name:      Intel",
-        "Class Name:         Network adapters",
-        "Class GUID:         {4D36E972-E325-11CE-BFC1-08002BE10318}",
-        "Driver Version:     02/02/2026 12.19.2.60",
-        "Signer Name:        Microsoft Windows Hardware Compatibility Publisher",
-        "",
     });
-    var parsed = src.Probe(sample);
-    Check("parses 2 driver blocks", parsed.Count == 2, $"got {parsed.Count}");
-    if (parsed.Count == 2)
-    {
-        Check("provider parsed", parsed[0].DriverProviderName == "NVIDIA", $"got {parsed[0].DriverProviderName}");
-        Check("version parsed (not the date)", parsed[0].DriverVersion == "31.0.15.3667", $"got {parsed[0].DriverVersion}");
-        Check("second block provider", parsed[1].DriverProviderName == "Intel", $"got {parsed[1].DriverProviderName}");
-    }
-    var japaneseSample = string.Join("\n", new[]{
+    Check("English text output is not machine processed", src.Probe(englishText).Count == 0);
+
+    var japaneseText = string.Join("\n", new[]{
         "公開名:     oem15.inf",
         "元の名前:      usbinterface.inf",
         "プロバイダー名:      Goodix",
@@ -195,16 +181,9 @@ Console.WriteLine("== PnpUtilDriverSource.ParseEnumOutput (pnputil /enum-drivers
         "クラス GUID:         {53d29ef7-377c-4d14-864b-eb3a85769359}",
         "ドライバー バージョン:     08/02/2019 2.0.53.220",
         "署名者名:        Microsoft Windows Hardware Compatibility Publisher",
-        "属性:        Universal",
         "",
     });
-    var japanese = src.Probe(japaneseSample);
-    Check("Japanese labels still enumerate entries", japanese.Count == 1, $"got {japanese.Count}");
-    if (japanese.Count == 1)
-    {
-        Check("Japanese provider parsed", japanese[0].DriverProviderName == "Goodix", $"got {japanese[0].DriverProviderName}");
-        Check("Japanese version parsed", japanese[0].DriverVersion == "2.0.53.220", $"got {japanese[0].DriverVersion}");
-    }
+    Check("Japanese text output is not machine processed", src.Probe(japaneseText).Count == 0);
 
     var xmlSample = """
         <pnputil>
@@ -215,15 +194,37 @@ Console.WriteLine("== PnpUtilDriverSource.ParseEnumOutput (pnputil /enum-drivers
             <DriverVersion>01/15/2026 31.0.15.3667</DriverVersion>
             <SignerName>Microsoft Windows Hardware Compatibility Publisher</SignerName>
           </Driver>
+          <Driver DriverName="oem34.inf">
+            <OriginalName>e1d68x64.inf</OriginalName>
+            <ProviderName>Intel</ProviderName>
+            <ClassName>Network adapters</ClassName>
+            <DriverVersion>02/02/2026 12.19.2.60</DriverVersion>
+            <SignerName>Microsoft Windows Hardware Compatibility Publisher</SignerName>
+          </Driver>
         </pnputil>
         """;
     var xml = src.Probe(xmlSample);
-    Check("XML output enumerates entries", xml.Count == 1, $"got {xml.Count}");
-    if (xml.Count == 1)
+    Check("XML output enumerates 2 entries", xml.Count == 2, $"got {xml.Count}");
+    if (xml.Count == 2)
     {
         Check("XML provider parsed", xml[0].DriverProviderName == "NVIDIA", $"got {xml[0].DriverProviderName}");
-        Check("XML version parsed", xml[0].DriverVersion == "31.0.15.3667", $"got {xml[0].DriverVersion}");
+        Check("XML version parsed (not the date)", xml[0].DriverVersion == "31.0.15.3667", $"got {xml[0].DriverVersion}");
+        Check("second XML provider parsed", xml[1].DriverProviderName == "Intel", $"got {xml[1].DriverProviderName}");
     }
+
+    var separateVersionXml = """
+        <pnputil>
+          <Driver>
+            <PublishedName>oem77.inf</PublishedName>
+            <ProviderName>Contoso</ProviderName>
+            <Version>5.6.7.8</Version>
+            <Date>03/04/2024</Date>
+          </Driver>
+        </pnputil>
+        """;
+    var separate = src.Probe(separateVersionXml);
+    Check("separate XML version/date parsed", separate.Count == 1 && separate[0].DriverVersion == "5.6.7.8" && separate[0].DriverDate == new DateTime(2024,3,4),
+        separate.Count == 1 ? $"got {separate[0].DriverVersion} {separate[0].DriverDate:O}" : $"got {separate.Count} entries");
 
     var dtdXml = """
         <?xml version="1.0"?>
@@ -236,7 +237,7 @@ Console.WriteLine("== PnpUtilDriverSource.ParseEnumOutput (pnputil /enum-drivers
         """;
     Check("XML with DTD is rejected", src.Probe(dtdXml).Count == 0);
 
-    var spacedOriginal = string.Join("\n", new[]{
+    var spacedText = string.Join("\n", new[]{
         "Published Name:     oem55.inf",
         "Original Name:      vendor utility.inf",
         "Provider Name:      Contoso Ltd.",
@@ -246,10 +247,7 @@ Console.WriteLine("== PnpUtilDriverSource.ParseEnumOutput (pnputil /enum-drivers
         "Signer Name:        Microsoft Windows Hardware Compatibility Publisher",
         "",
     });
-    var spaced = src.Probe(spacedOriginal);
-    Check("original INF name with spaces does not shift provider", spaced.Count == 1 && spaced[0].DriverProviderName == "Contoso Ltd.",
-        spaced.Count == 1 ? $"got {spaced[0].DriverProviderName}" : $"got {spaced.Count} entries");
-
+    Check("text output with spaces is not machine processed", src.Probe(spacedText).Count == 0);
     Check("empty output -> empty list", src.Probe("").Count == 0);
     Check("garbage output does not throw", src.Probe("no colons here at all\njust text").Count == 0);
 }
@@ -587,6 +585,70 @@ Console.WriteLine("== SettingsKeys (設定を UI から到達可能にする表)
     // ISettingsService の「ユーザー設定」全件が表に載っているか
     // (ThemeName/CultureName は GUI が直接書くため対象外)
     Check("ユーザー設定5件すべてが到達可能", SettingsKeys.All.Count == 5, SettingsKeys.All.Count.ToString());
+}
+
+Console.WriteLine("== DriverInventoryComparer (baseline diff by published INF name) ==");
+{
+    DriverInventoryEntry Entry(string inf, string version) => new()
+    {
+        InfName = inf,
+        DriverVersion = version,
+        DriverProviderName = "Contoso",
+        DeviceClass = "Network adapters",
+        DriverDate = new DateTime(2026, 1, 2),
+        IsWHQLCertified = true,
+    };
+    var baseline = new DriverInventorySnapshot { Packages = { Entry("oem0.inf", "1"), Entry("oem1.inf", "2"), Entry("oem2.inf", "3") } };
+    var current = new DriverInventorySnapshot { Packages = { Entry("oem0.inf", "1"), Entry("oem1.inf", "2.1"), Entry("oem3.inf", "4") } };
+    var diff = DriverInventoryComparer.Compare(current, baseline);
+    Check("added package detected", diff.Added.Count == 1 && diff.Added[0].InfName == "oem3.inf");
+    Check("removed package detected", diff.Removed.Count == 1 && diff.Removed[0].InfName == "oem2.inf");
+    Check("changed package detected", diff.Changed.Count == 1 && diff.Changed[0].Current.DriverVersion == "2.1");
+    Check("unchanged package not reported", diff.Changed.All(c => c.Current.InfName != "oem0.inf"));
+    Check("INF-name case difference is same package",
+        !DriverInventoryComparer.Compare(
+            new DriverInventorySnapshot { Packages = { Entry("oem0.inf", "1") } },
+            new DriverInventorySnapshot { Packages = { Entry("OEM0.INF", "1") } }).HasChanges);
+
+    var normalized = DriverInventorySnapshot.FromDrivers(new[]
+    {
+        new DriverInfo { InfName = "oem9.inf", DriverVersion = "9" },
+        new DriverInfo { InfName = "oem1.inf", DriverVersion = "1" },
+        new DriverInfo { InfName = "OEM1.INF", DriverVersion = "duplicate" },
+        new DriverInfo { InfName = null, DriverVersion = "ignored" },
+    }, new DateTime(2026, 12, 15, 0, 0, 0, DateTimeKind.Utc));
+    Check("snapshot sorted by INF name", normalized.Packages.Count == 2 && normalized.Packages[0].InfName == "oem1.inf" && normalized.Packages[1].InfName == "oem9.inf");
+    Check("duplicate INF name ignored deterministically", normalized.Packages[0].DriverVersion == "1");
+}
+
+Console.WriteLine("== DownloadHashHelper (fail-closed digest verification) ==");
+{
+    const string sha1 = "e19f60808bdcbfbd3c3df6be3e71ffc52e43261e";
+    Check("SHA1 digest extracted from Windows Update URL",
+        DownloadHashHelper.TryExtractWindowsUpdateHash(
+            $"https://download.windowsupdate.com/c/package_{sha1}.cab", out var alg1, out var got1)
+        && alg1 == "SHA1" && got1 == sha1, $"{alg1}:{got1}");
+    var sha256 = new string('a', 64);
+    Check("SHA256 digest extracted from Windows Update URL",
+        DownloadHashHelper.TryExtractWindowsUpdateHash(
+            $"https://download.windowsupdate.com/c/package_{sha256}.cab", out var alg2, out var got2)
+        && alg2 == "SHA256" && got2 == sha256, $"{alg2}:{got2}");
+    Check("URL without usable digest is not treated as hash metadata",
+        !DownloadHashHelper.TryExtractWindowsUpdateHash("https://example.com/package.cab", out _, out _));
+
+    var hashFile = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"dh_{Guid.NewGuid():N}.bin");
+    var bytes = System.Text.Encoding.UTF8.GetBytes("driver payload");
+    await File.WriteAllBytesAsync(hashFile, bytes);
+    var actualSha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
+    Check("matching SHA256 accepted",
+        await DownloadHashHelper.VerifyExpectedHashesAsync(hashFile, actualSha256, null, default));
+    Check("mismatched SHA256 rejected",
+        !await DownloadHashHelper.VerifyExpectedHashesAsync(hashFile, new string('0', 64), null, default));
+    Check("malformed expected SHA256 fails closed",
+        !await DownloadHashHelper.VerifyExpectedHashesAsync(hashFile, "not-a-hash", null, default));
+    Check("absent expected hash means gate not applicable",
+        await DownloadHashHelper.VerifyExpectedHashesAsync(hashFile, null, null, default));
+    File.Delete(hashFile);
 }
 
 Console.WriteLine($"\n==== {pass} passed, {fail} failed ====");

@@ -178,6 +178,46 @@ public class DriverServiceTests
         await act.Should().ThrowAsync<ArgumentNullException>();
     }
 
+    private sealed class BytesHandler : HttpMessageHandler
+    {
+        private readonly byte[] _bytes;
+        public BytesHandler(byte[] bytes) => _bytes = bytes;
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var content = new ByteArrayContent(_bytes);
+            content.Headers.ContentLength = _bytes.Length;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
+        }
+    }
+
+    [Fact]
+    public async Task InstallDriverUpdateWithResult_HashMismatch_ReturnsHashMismatchBeforeInstall()
+    {
+        // P-13 回帰: 期待ハッシュと実ファイルが違うときは警告で先へ進まず、
+        // インストール結果として明示的に失敗させる。WMI/署名/インストーラー実行より前で止まる
+        _settings.BackupEnabled.Returns(false);
+        var payload = new byte[] { 1, 2, 3, 4 };
+        using var client = new HttpClient(new BytesHandler(payload));
+        _httpClientFactory.CreateClient(Arg.Any<string>()).Returns(client);
+        var sut = new DriverService(
+            NullLogger<DriverService>.Instance,
+            _settings, _backup, Array.Empty<IDriverUpdateSource>(), _httpClientFactory);
+        var driver = new DriverInfo
+        {
+            DeviceID = "DEV001",
+            HardwareID = @"PCI\VEN_1000&DEV_0001",
+            DriverVersion = "2.0.0.0",
+            DownloadUrl = "https://example.com/driver.exe",
+            InstallerType = "exe",
+            ExpectedSha256 = new string('0', 64),
+        };
+
+        var result = await sut.InstallDriverUpdateWithResultAsync(driver);
+
+        result.Should().Be(DriverInstallResult.HashMismatch);
+    }
+
     [Fact]
     public async Task InstallDriverUpdate_BackupEnabled_CallsBackupService()
     {

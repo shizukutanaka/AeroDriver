@@ -245,6 +245,19 @@ namespace AeroDriver.Core.Services
                         : url.EndsWith(".msi") ? "msi"
                         : url.EndsWith(".cab") ? "cab"
                         : "inf";
+
+                    // WUA の IUpdateDownloadContent は URL しか公開しない。
+                    // Windows Update 配布 URL のファイル名末尾には 40/64桁の 16進ダイジェストが
+                    // 含まれることがあるため、形が合うものだけ期待ハッシュとして保持し、
+                    // 適用前に実ファイルと照合する(取れない場合はゲートを適用しない)
+                    if (DownloadHashHelper.TryExtractWindowsUpdateHash(
+                            info.DownloadUrl, out var hashAlgorithm, out var hashHex))
+                    {
+                        if (hashAlgorithm.Equals("SHA256", StringComparison.OrdinalIgnoreCase))
+                            info.ExpectedSha256 = hashHex;
+                        else if (hashAlgorithm.Equals("SHA1", StringComparison.OrdinalIgnoreCase))
+                            info.ExpectedSha1 = hashHex;
+                    }
                 });
 
                 // DriverDate

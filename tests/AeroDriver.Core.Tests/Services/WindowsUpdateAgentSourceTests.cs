@@ -141,4 +141,32 @@ public class WindowsUpdateAgentSourceTests
         info!.DeviceName.Should().Be("Minimal Driver");
         info.DriverVersion.Should().BeNull();
     }
+    public sealed class DownloadContent
+    {
+        public string DownloadUrl { get; set; } = string.Empty;
+    }
+
+    public sealed class DownloadContentCollection
+    {
+        public DownloadContent Item(int index)
+            => new() { DownloadUrl = "https://download.windowsupdate.com/c/package_e19f60808bdcbfbd3c3df6be3e71ffc52e43261e.cab" };
+    }
+
+    [Fact]
+    public void MapToDriverInfo_WindowsUpdateUrlDigest_PopulatesExpectedHash()
+    {
+        // WUA はハッシュを専用プロパティとして公開しないが、Windows Update の配布URLには
+        // しばしば `_<sha1>` 形式のダイジェストが埋め込まれる。利用できる場合だけ保持する
+        dynamic update = new System.Dynamic.ExpandoObject();
+        update.Title = "Hashed Driver";
+        update.DriverVerVersion = "1.2.3.4";
+        update.DriverHardwareID = "PCI\\VEN_10DE&DEV_2204";
+        update.DownloadContents = new DownloadContentCollection();
+
+        DriverInfo? info = _sut.MapToDriverInfo(update); // var は不可(下記の注記を参照)
+
+        info.Should().NotBeNull();
+        info!.ExpectedSha1.Should().Be("e19f60808bdcbfbd3c3df6be3e71ffc52e43261e");
+        info.ExpectedSha256.Should().BeNull();
+    }
 }

@@ -225,4 +225,49 @@
   <data name="Error_WindowsOnly" xml:space="preserve">
     <value>Cet outil nécessite Windows. L’énumération des pilotes utilise WMI, pnputil et Windows Update Agent</value>
   </data>
+  <data name="Cli_InventoryBaselineOption" xml:space="preserve">
+    <value>Chemin du fichier d’instantané de référence</value>
+  </data>
+  <data name="Cli_InventoryUpdateBaselineOption" xml:space="preserve">
+    <value>Remplacer la référence par l’inventaire actuel après comparaison</value>
+  </data>
+  <data name="Cli_InventoryDescription" xml:space="preserve">
+    <value>Comparer l’inventaire des packages de pilotes à un instantané de référence</value>
+  </data>
+  <data name="Cli_InventoryBaselineCreated" xml:space="preserve">
+    <value>Référence d’inventaire des packages de pilotes créée</value>
+  </data>
+  <data name="Cli_InventoryDiffCaveat" xml:space="preserve">
+    <value>Aucune différence signifie aucun changement depuis la référence, pas la preuve qu’un package est absent</value>
+  </data>
+  <data name="Cli_InventoryNoChanges" xml:space="preserve">
+    <value>Aucun changement de package de pilotes depuis la référence</value>
+  </data>
+  <data name="Cli_InventoryChanges" xml:space="preserve">
+    <value>Changements de packages de pilotes depuis la référence</value>
+  </data>
+  <data name="Cli_InventoryAdded" xml:space="preserve">
+    <value>Ajouté</value>
+  </data>
+  <data name="Cli_InventoryRemoved" xml:space="preserve">
+    <value>Supprimé</value>
+  </data>
+  <data name="Cli_InventoryChanged" xml:space="preserve">
+    <value>Modifié</value>
+  </data>
+  <data name="Cli_InventoryBaseline" xml:space="preserve">
+    <value>Référence</value>
+  </data>
+  <data name="Cli_InventoryBaselineUpdated" xml:space="preserve">
+    <value>Référence d’inventaire des packages de pilotes mise à jour</value>
+  </data>
+  <data name="Cli_InventoryFailed" xml:space="preserve">
+    <value>Échec de l’inspection de l’inventaire des packages de pilotes</value>
+  </data>
+  <data name="Install_HashMismatch" xml:space="preserve">
+    <value>Le hachage du fichier téléchargé ne correspond pas au hachage attendu</value>
+  </data>
+  <data name="Install_NotNewerThanInstalled" xml:space="preserve">
+    <value>Le candidat n’est pas plus récent que le pilote installé</value>
+  </data>
 </root>

@@ -225,4 +225,49 @@
   <data name="Error_WindowsOnly" xml:space="preserve">
     <value>此工具仅支持 Windows。驱动程序枚举使用 WMI、pnputil 和 Windows 更新代理</value>
   </data>
+  <data name="Cli_InventoryBaselineOption" xml:space="preserve">
+    <value>基准备照快照文件路径</value>
+  </data>
+  <data name="Cli_InventoryUpdateBaselineOption" xml:space="preserve">
+    <value>比较后用当前清单替换基准</value>
+  </data>
+  <data name="Cli_InventoryDescription" xml:space="preserve">
+    <value>将驱动程序包清单与基准备照快照比较</value>
+  </data>
+  <data name="Cli_InventoryBaselineCreated" xml:space="preserve">
+    <value>已创建驱动程序包清单基准</value>
+  </data>
+  <data name="Cli_InventoryDiffCaveat" xml:space="preserve">
+    <value>没有差异只表示相对基准没有变化，并不证明程序包不存在</value>
+  </data>
+  <data name="Cli_InventoryNoChanges" xml:space="preserve">
+    <value>自基准以来没有驱动程序包变化</value>
+  </data>
+  <data name="Cli_InventoryChanges" xml:space="preserve">
+    <value>自基准以来的驱动程序包变化</value>
+  </data>
+  <data name="Cli_InventoryAdded" xml:space="preserve">
+    <value>已添加</value>
+  </data>
+  <data name="Cli_InventoryRemoved" xml:space="preserve">
+    <value>已移除</value>
+  </data>
+  <data name="Cli_InventoryChanged" xml:space="preserve">
+    <value>已更改</value>
+  </data>
+  <data name="Cli_InventoryBaseline" xml:space="preserve">
+    <value>基准</value>
+  </data>
+  <data name="Cli_InventoryBaselineUpdated" xml:space="preserve">
+    <value>已更新驱动程序包清单基准</value>
+  </data>
+  <data name="Cli_InventoryFailed" xml:space="preserve">
+    <value>检查驱动程序包清单失败</value>
+  </data>
+  <data name="Install_HashMismatch" xml:space="preserve">
+    <value>下载文件的哈希值与预期哈希值不一致</value>
+  </data>
+  <data name="Install_NotNewerThanInstalled" xml:space="preserve">
+    <value>候选版本不比已安装的驱动程序更新</value>
+  </data>
 </root>
