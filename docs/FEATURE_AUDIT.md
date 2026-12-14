@@ -25,6 +25,9 @@
 - `backups --device-id <id>`: 復元可能なバックアップ世代を新しい順に一覧
 - `rollback --device-id <id> [--version <世代>]`: バックアップから実ファイル復元(世代指定可)
 - `history [--limit N]`: インストール履歴(監査証跡)を新しい順に表示
+- `inventory [--baseline <path>] [--update-baseline]`: pnputil XML 出力から
+  ドライバーパッケージ棚卸しを取得し、基準スナップショットと差分比較する。
+  初回は基準を作成し、差分に無い項目を「存在しない証拠」とは扱わない旨を表示する
 - `details --device-id <id>`: 個別マッピング済みフィールド+生のWMIプロパティ全件を表示
 
 ### ドライバー検出・更新 (`src/AeroDriver.Core/Services/DriverService.cs`)
@@ -34,15 +37,22 @@
 - 更新ソース: `PnpUtilDriverSource`(pnputil.exe)、`WindowsUpdateAgentSource`(WUA COM)
   (Windows Update Catalog の HTML スクレイピングを行っていた `WhqlDatabaseService` は
    本番から呼ばれておらず、WUA COM と機能重複だったため削除済み)
-- `PnpUtilDriverSource` の列挙は `/enum-drivers /format xml` を優先し、XML が使えない
-  Windows ではテキスト出力をラベル文字列ではなくエントリ内の行順と値の形から読む。
-  英語・日本語・旧レイアウト・XML のサンプルは `PnpUtilParserTests.cs` と
+- `PnpUtilDriverSource` の列挙は `/enum-drivers /format xml` の構造化出力だけを
+  機械処理する。既定/テキスト出力は Microsoft がローカライズされると明記しているため、
+  英語・日本語・旧レイアウトのいずれも解析せず、XML が返らない環境では棚卸し不能として
+  明示的に失敗する。pnputil が非ゼロ終了したときも stdout を部分列挙として採用しない。
+  XML・DTD拒否・テキスト拒否のサンプルは `PnpUtilParserTests.cs` と
   `tools/offline-verify` で検証済み。実 pnputil の入出力自体は引き続き Windows 実機検証が必要
 - インストール順序計画: `Helpers/DriverInstallOrder.cs`(純粋関数)が`DeviceClass`に基づき
   チップセット/システム基盤 → ストレージ → バス(USB) → ネットワーク → その他 → GPU(表示) の順に並べ替える。
   `CheckForUpdatesAsync`が返す更新一覧に適用済みのため、CLIの`update`とGUIの更新タブの両方が
   依存関係の土台を先にインストールする順序で表示される(例: 「チップセット before GPU」)。
   `DriverInstallOrderTests.cs`で全順序・安定ソート・大文字小文字非依存・未知クラスのフォールバックを検証
+- 更新候補の適用直前には最低版ガードがある。候補一覧作成時の比較に加え、ダウンロード後・
+  インストール実行前に WMI を再スキャンし、同一 HardwareID の現在版と候補版を
+  `VersionHelper.Compare`で比較して、古い/同じ候補を `NotNewerThanInstalled` で拒否する。
+  比較材料が欠けている候補や現在版が見つからない候補は判定不能として従来どおり進める
+  (このフォールバックは未検証の Windows 実機依存部分でもある)
 
 ### バックアップ/復元 (`src/AeroDriver.Core/Services/BackupService.cs`)
 - `pnputil /export-driver`で実際のドライバーファイル一式(INF+SYS+関連ファイル)をコピー
@@ -60,23 +70,34 @@
   (Issuer/Subject/有効期間)抽出にのみ残している
 - `src/AeroDriver.Core/Services/VulnerableDriverBlocklist.cs`: LOLDriversの無料SHA256
   リストで既知の脆弱ドライバー(BYOVD)をブロック。`InstallDriverUpdateWithResultAsync`
-  /`InstallCustomDriverAsync`/`BackupService.RestoreDriverAsync`/
-  `PnpUtilDriverSource.AddDriverAsync`の全インストール/再インストール経路に適用済み
+  /`InstallCustomDriverAsync`/`BackupService.RestoreDriverAsync` の全インストール/
+  再インストール経路に適用済み。`PnpUtilDriverSource` は列挙専用でインストール経路を持たない
 - `DriverService.InstallDriverUpdateAsync`: ダウンロードURLのHTTPS強制
+- `src/AeroDriver.Core/Services/ResumableFileDownloader.cs`: ドライバー本体の取得は
+  部分ファイルへの Range 再開、408/429/5xx・ネットワーク断・途中切断に対する間隔つき再試行
+  (上限3回)、4 GiB サイズ上限を行う。Range を無視した 200 応答では部分ファイルへ継ぎ足さず
+  最初から取り直す。`DriverService` 用 HttpClient には標準リトライを重ねていない
+  (二重リトライで試行回数が掛け算になるのを避けるため)
+- `src/AeroDriver.Core/Helpers/DownloadHashHelper.cs`: Windows Update 配布URLのファイル名に
+  40/64桁の 16進ダイジェストが認められる場合、それを期待 SHA-1/SHA-256 として保持し、
+  ダウンロード後・BYOVD照合前に実ファイルと照合する。不正形式/不一致は `HashMismatch` で
+  フェイルクローズ。URLから期待値を取れない更新ではこのゲートは適用されない
 - 全`Process.Start`呼び出しは`ArgumentList`使用(シェル経由のコマンドインジェクション不可)
 - `src/AeroDriver.Core/Helpers/WdacHelper.cs`: WDAC/DeviceGuard強制モード検出
 
 ### エラー診断
 - `src/AeroDriver.Core/Models/DriverInstallResult.cs`: インストール失敗理由を区別するenum
-  (AdminRequired/NoDownloadUrl/InsecureDownloadUrl/DownloadFailed/SignatureInvalid/
-   KnownVulnerableDriver/InstallerFailed/Cancelled/SuccessRebootRequired/UnknownError)。
+  (AdminRequired/NoDownloadUrl/InsecureDownloadUrl/DownloadFailed/HashMismatch/
+   NotNewerThanInstalled/SignatureInvalid/KnownVulnerableDriver/InstallerFailed/Cancelled/
+   SuccessRebootRequired/UnknownError)。
   各理由は `Install_*` リソースキーで全10言語に翻訳済み
 - `DriverService.InstallDriverUpdateWithResultAsync`が本体、既存の`bool`版は薄いラッパー
 
 ### 多言語基盤
 - `src/AeroDriver.Languages/Services/LanguageService.cs`: リソースベースの文字列取得+カルチャフォールバック
 - CLIに接続済み(`AeroDriver.CLI.csproj`が`AeroDriver.Languages`を参照)
-- 全10言語×60キーを翻訳済み(インストール失敗理由の `Install_*` 10キーを含む)。GUI から即時切替可能で、選択は永続化される
+- 全10言語×86キーを翻訳済み(インストール失敗理由の `Install_*` 12キーと棚卸しの
+  `Cli_Inventory*` 13キーを含む)。GUI から即時切替可能で、選択は永続化される
 
 ### パフォーマンス最適化
 - `DriverService`: `ArrayPool<byte>`によるダウンロードバッファ再利用(LOHフラグメント防止)
@@ -125,7 +146,7 @@
 
 ~~`src/AeroDriver.Languages/Resources/` 配下の8言語の`.resx`が空~~ → **解消済み**。
 de-DE/es-ES/fr-FR/it-IT/ko-KR/pt-BR/ru-RU/zh-CN の8言語すべてに en-US と同じキーの
-翻訳を追加し、`LanguageService.SupportedCultures`を10言語に復元した(現在は60キー)。
+翻訳を追加し、`LanguageService.SupportedCultures`を10言語に復元した(現在は86キー)。
 (補足: 空だった8ファイルはresheaderのアセンブリ名まで`...`と壊れていたため全面書き直した)
 
 ### セキュリティ系ヘルパーのテストカバレッジ状況
@@ -136,6 +157,8 @@ de-DE/es-ES/fr-FR/it-IT/ko-KR/pt-BR/ru-RU/zh-CN の8言語すべてに en-US と
 | `ElevationGuard` | ✅ `ElevationGuardTests.cs` | 非Windows側のバイパス経路のみ検証(Windows側は環境依存のため未検証) |
 | `WdacHelper` | ✅ `WdacHelperTests.cs` | 非Windows環境での`WdacStatus.Disabled`フォールバックのみ検証。実際のCIポリシー読み取りはWindows実機でしか検証不可 |
 | `AuthenticodeHelper` | 🟡 `AuthenticodeHelperTests.cs`(部分) | フェイルクローズ経路(ファイル不在/不正形式)のみ検証。「実際に有効な署名を持つ」正常系は実署名バイナリが必要でテスト環境に用意できないため未検証。検証本体を`WinVerifyTrust`(wintrust.dll、非Windowsでは`OperatingSystem.IsWindows()`チェックで即false)に置き換えたが、フェイルクローズ経路のテストは経路が変わっただけで結果は変わらないため既存テストのまま通る |
+| `DownloadHashHelper` | ✅ `DownloadHashHelperTests.cs` | URLダイジェスト抽出・一致/不一致・不正形式のフェイルクローズを検証。実際の Windows Update URL が常にファイル内容のダイジェストを含むかは実機/実URLでのみ確認可能 |
+| `ResumableFileDownloader` | 🟡 `ResumableFileDownloaderTests.cs` | スタブHTTPで Range 再開・200への安全な取り直し・再試行上限・サイズ上限を検証。実サーバー/WU配布CDNの挙動は未検証 |
 
 ---
 
