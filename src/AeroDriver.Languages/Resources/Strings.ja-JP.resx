@@ -280,4 +280,49 @@
   <data name="Error_WindowsOnly" xml:space="preserve">
     <value>このツールは Windows 専用です。ドライバーの列挙に WMI・pnputil・Windows Update Agent を使用します</value>
   </data>
+  <data name="Cli_InventoryBaselineOption" xml:space="preserve">
+    <value>基準スナップショットファイルのパス</value>
+  </data>
+  <data name="Cli_InventoryUpdateBaselineOption" xml:space="preserve">
+    <value>比較後に現在の棚卸しで基準を置き換えます</value>
+  </data>
+  <data name="Cli_InventoryDescription" xml:space="preserve">
+    <value>ドライバーパッケージ棚卸しを基準スナップショットと比較します</value>
+  </data>
+  <data name="Cli_InventoryBaselineCreated" xml:space="preserve">
+    <value>ドライバーパッケージ棚卸しの基準を作成しました</value>
+  </data>
+  <data name="Cli_InventoryDiffCaveat" xml:space="preserve">
+    <value>差分が無いことは基準から変化が無かった意味であり、パッケージが存在しない証拠ではありません</value>
+  </data>
+  <data name="Cli_InventoryNoChanges" xml:space="preserve">
+    <value>基準以降のドライバーパッケージ変化はありません</value>
+  </data>
+  <data name="Cli_InventoryChanges" xml:space="preserve">
+    <value>基準以降のドライバーパッケージ変化</value>
+  </data>
+  <data name="Cli_InventoryAdded" xml:space="preserve">
+    <value>追加</value>
+  </data>
+  <data name="Cli_InventoryRemoved" xml:space="preserve">
+    <value>削除</value>
+  </data>
+  <data name="Cli_InventoryChanged" xml:space="preserve">
+    <value>変更</value>
+  </data>
+  <data name="Cli_InventoryBaseline" xml:space="preserve">
+    <value>基準</value>
+  </data>
+  <data name="Cli_InventoryBaselineUpdated" xml:space="preserve">
+    <value>ドライバーパッケージ棚卸しの基準を更新しました</value>
+  </data>
+  <data name="Cli_InventoryFailed" xml:space="preserve">
+    <value>ドライバーパッケージ棚卸しの確認に失敗しました</value>
+  </data>
+  <data name="Install_HashMismatch" xml:space="preserve">
+    <value>ダウンロードしたファイルのハッシュが期待値と一致しません</value>
+  </data>
+  <data name="Install_NotNewerThanInstalled" xml:space="preserve">
+    <value>候補はインストール済みのドライバーより新しくありません</value>
+  </data>
 </root>

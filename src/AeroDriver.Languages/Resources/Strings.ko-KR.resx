@@ -225,4 +225,49 @@
   <data name="Error_WindowsOnly" xml:space="preserve">
     <value>이 도구는 Windows 전용입니다. 드라이버 열거에 WMI, pnputil, Windows 업데이트 에이전트를 사용합니다</value>
   </data>
+  <data name="Cli_InventoryBaselineOption" xml:space="preserve">
+    <value>기준 스냅샷 파일 경로</value>
+  </data>
+  <data name="Cli_InventoryUpdateBaselineOption" xml:space="preserve">
+    <value>비교 후 현재 인벤토리로 기준을 바꿉니다</value>
+  </data>
+  <data name="Cli_InventoryDescription" xml:space="preserve">
+    <value>드라이버 패키지 인벤토리를 기준 스냅샷과 비교합니다</value>
+  </data>
+  <data name="Cli_InventoryBaselineCreated" xml:space="preserve">
+    <value>드라이버 패키지 인벤토리 기준을 만들었습니다</value>
+  </data>
+  <data name="Cli_InventoryDiffCaveat" xml:space="preserve">
+    <value>차이가 없다는 것은 기준 이후 변화가 없다는 뜻이며 패키지가 없다는 증거는 아닙니다</value>
+  </data>
+  <data name="Cli_InventoryNoChanges" xml:space="preserve">
+    <value>기준 이후 드라이버 패키지 변화가 없습니다</value>
+  </data>
+  <data name="Cli_InventoryChanges" xml:space="preserve">
+    <value>기준 이후 드라이버 패키지 변화</value>
+  </data>
+  <data name="Cli_InventoryAdded" xml:space="preserve">
+    <value>추가됨</value>
+  </data>
+  <data name="Cli_InventoryRemoved" xml:space="preserve">
+    <value>제거됨</value>
+  </data>
+  <data name="Cli_InventoryChanged" xml:space="preserve">
+    <value>변경됨</value>
+  </data>
+  <data name="Cli_InventoryBaseline" xml:space="preserve">
+    <value>기준</value>
+  </data>
+  <data name="Cli_InventoryBaselineUpdated" xml:space="preserve">
+    <value>드라이버 패키지 인벤토리 기준을 업데이트했습니다</value>
+  </data>
+  <data name="Cli_InventoryFailed" xml:space="preserve">
+    <value>드라이버 패키지 인벤토리 확인에 실패했습니다</value>
+  </data>
+  <data name="Install_HashMismatch" xml:space="preserve">
+    <value>다운로드한 파일 해시가 예상 해시와 일치하지 않습니다</value>
+  </data>
+  <data name="Install_NotNewerThanInstalled" xml:space="preserve">
+    <value>후보가 설치된 드라이버보다 새 버전이 아닙니다</value>
+  </data>
 </root>

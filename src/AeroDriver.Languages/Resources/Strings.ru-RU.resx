@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+<?xml version='1.0' encoding='utf-8'?>
 <root>
   <resheader name="resmimetype">
     <value>text/microsoft-resx</value>
@@ -224,5 +224,50 @@
   </data>
   <data name="Error_WindowsOnly" xml:space="preserve">
     <value>Этот инструмент работает только в Windows. Для перечисления драйверов используются WMI, pnputil и агент Центра обновления Windows</value>
+  </data>
+  <data name="Cli_InventoryBaselineOption" xml:space="preserve">
+    <value>Путь к файлу базового снимка</value>
+  </data>
+  <data name="Cli_InventoryUpdateBaselineOption" xml:space="preserve">
+    <value>Заменить базовый снимок текущей инвентаризацией после сравнения</value>
+  </data>
+  <data name="Cli_InventoryDescription" xml:space="preserve">
+    <value>Сравнить инвентаризацию пакетов драйверов с базовым снимком</value>
+  </data>
+  <data name="Cli_InventoryBaselineCreated" xml:space="preserve">
+    <value>Базовый снимок инвентаризации пакетов драйверов создан</value>
+  </data>
+  <data name="Cli_InventoryDiffCaveat" xml:space="preserve">
+    <value>Отсутствие различий означает отсутствие изменений относительно базового снимка, а не доказательство отсутствия пакета</value>
+  </data>
+  <data name="Cli_InventoryNoChanges" xml:space="preserve">
+    <value>Изменений пакетов драйверов с момента создания базового снимка нет</value>
+  </data>
+  <data name="Cli_InventoryChanges" xml:space="preserve">
+    <value>Изменения пакетов драйверов с момента создания базового снимка</value>
+  </data>
+  <data name="Cli_InventoryAdded" xml:space="preserve">
+    <value>Добавлено</value>
+  </data>
+  <data name="Cli_InventoryRemoved" xml:space="preserve">
+    <value>Удалено</value>
+  </data>
+  <data name="Cli_InventoryChanged" xml:space="preserve">
+    <value>Изменено</value>
+  </data>
+  <data name="Cli_InventoryBaseline" xml:space="preserve">
+    <value>Базовый снимок</value>
+  </data>
+  <data name="Cli_InventoryBaselineUpdated" xml:space="preserve">
+    <value>Базовый снимок инвентаризации пакетов драйверов обновлен</value>
+  </data>
+  <data name="Cli_InventoryFailed" xml:space="preserve">
+    <value>Не удалось проверить инвентаризацию пакетов драйверов</value>
+  </data>
+  <data name="Install_HashMismatch" xml:space="preserve">
+    <value>Хеш загруженного файла не совпадает с ожидаемым</value>
+  </data>
+  <data name="Install_NotNewerThanInstalled" xml:space="preserve">
+    <value>Кандидат не новее установленного драйвера</value>
   </data>
 </root>

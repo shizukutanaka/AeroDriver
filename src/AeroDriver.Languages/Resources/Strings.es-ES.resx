@@ -225,4 +225,49 @@
   <data name="Error_WindowsOnly" xml:space="preserve">
     <value>Esta herramienta requiere Windows. La enumeración de controladores usa WMI, pnputil y Windows Update Agent</value>
   </data>
+  <data name="Cli_InventoryBaselineOption" xml:space="preserve">
+    <value>Ruta del archivo de instantánea base</value>
+  </data>
+  <data name="Cli_InventoryUpdateBaselineOption" xml:space="preserve">
+    <value>Reemplazar la base con el inventario actual después de comparar</value>
+  </data>
+  <data name="Cli_InventoryDescription" xml:space="preserve">
+    <value>Comparar el inventario de paquetes de controladores con una instantánea base</value>
+  </data>
+  <data name="Cli_InventoryBaselineCreated" xml:space="preserve">
+    <value>Base del inventario de paquetes de controladores creada</value>
+  </data>
+  <data name="Cli_InventoryDiffCaveat" xml:space="preserve">
+    <value>Sin diferencias significa sin cambios respecto de la base; no prueba que un paquete esté ausente</value>
+  </data>
+  <data name="Cli_InventoryNoChanges" xml:space="preserve">
+    <value>No hay cambios de paquetes de controladores desde la base</value>
+  </data>
+  <data name="Cli_InventoryChanges" xml:space="preserve">
+    <value>Cambios de paquetes de controladores desde la base</value>
+  </data>
+  <data name="Cli_InventoryAdded" xml:space="preserve">
+    <value>Agregado</value>
+  </data>
+  <data name="Cli_InventoryRemoved" xml:space="preserve">
+    <value>Quitado</value>
+  </data>
+  <data name="Cli_InventoryChanged" xml:space="preserve">
+    <value>Modificado</value>
+  </data>
+  <data name="Cli_InventoryBaseline" xml:space="preserve">
+    <value>Base</value>
+  </data>
+  <data name="Cli_InventoryBaselineUpdated" xml:space="preserve">
+    <value>Base del inventario de paquetes de controladores actualizada</value>
+  </data>
+  <data name="Cli_InventoryFailed" xml:space="preserve">
+    <value>Error al inspeccionar el inventario de paquetes de controladores</value>
+  </data>
+  <data name="Install_HashMismatch" xml:space="preserve">
+    <value>El hash del archivo descargado no coincide con el hash esperado</value>
+  </data>
+  <data name="Install_NotNewerThanInstalled" xml:space="preserve">
+    <value>El candidato no es más reciente que el controlador instalado</value>
+  </data>
 </root>

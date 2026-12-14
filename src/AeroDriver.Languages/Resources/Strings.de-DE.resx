@@ -225,4 +225,49 @@
   <data name="Error_WindowsOnly" xml:space="preserve">
     <value>Dieses Tool erfordert Windows. Die Treiberauflistung verwendet WMI, pnputil und den Windows Update-Agent</value>
   </data>
+  <data name="Cli_InventoryBaselineOption" xml:space="preserve">
+    <value>Pfad zur Basis-Snapshotdatei</value>
+  </data>
+  <data name="Cli_InventoryUpdateBaselineOption" xml:space="preserve">
+    <value>Basis nach dem Vergleich durch den aktuellen Bestand ersetzen</value>
+  </data>
+  <data name="Cli_InventoryDescription" xml:space="preserve">
+    <value>Treiberpaketbestand mit einem Basis-Snapshot vergleichen</value>
+  </data>
+  <data name="Cli_InventoryBaselineCreated" xml:space="preserve">
+    <value>Basis des Treiberpaketbestands erstellt</value>
+  </data>
+  <data name="Cli_InventoryDiffCaveat" xml:space="preserve">
+    <value>Kein Unterschied bedeutet keine Änderung gegenüber der Basis und ist kein Beweis dafür, dass ein Paket fehlt</value>
+  </data>
+  <data name="Cli_InventoryNoChanges" xml:space="preserve">
+    <value>Keine Treiberpaketänderungen seit der Basis</value>
+  </data>
+  <data name="Cli_InventoryChanges" xml:space="preserve">
+    <value>Treiberpaketänderungen seit der Basis</value>
+  </data>
+  <data name="Cli_InventoryAdded" xml:space="preserve">
+    <value>Hinzugefügt</value>
+  </data>
+  <data name="Cli_InventoryRemoved" xml:space="preserve">
+    <value>Entfernt</value>
+  </data>
+  <data name="Cli_InventoryChanged" xml:space="preserve">
+    <value>Geändert</value>
+  </data>
+  <data name="Cli_InventoryBaseline" xml:space="preserve">
+    <value>Basis</value>
+  </data>
+  <data name="Cli_InventoryBaselineUpdated" xml:space="preserve">
+    <value>Basis des Treiberpaketbestands aktualisiert</value>
+  </data>
+  <data name="Cli_InventoryFailed" xml:space="preserve">
+    <value>Treiberpaketbestand konnte nicht geprüft werden</value>
+  </data>
+  <data name="Install_HashMismatch" xml:space="preserve">
+    <value>Der Hash der heruntergeladenen Datei stimmt nicht mit dem erwarteten Hash überein</value>
+  </data>
+  <data name="Install_NotNewerThanInstalled" xml:space="preserve">
+    <value>Der Kandidat ist nicht neuer als der installierte Treiber</value>
+  </data>
 </root>

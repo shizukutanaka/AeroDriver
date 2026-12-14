@@ -146,6 +146,8 @@ Console.WriteLine("== DescribeResult: 全失敗理由がリソースキー経由
         (DriverInstallResult.NoDownloadUrl, "Install_NoDownloadUrl"),
         (DriverInstallResult.InsecureDownloadUrl, "Install_InsecureUrl"),
         (DriverInstallResult.DownloadFailed, "Install_DownloadFailed"),
+        (DriverInstallResult.HashMismatch, "Install_HashMismatch"),
+        (DriverInstallResult.NotNewerThanInstalled, "Install_NotNewerThanInstalled"),
         (DriverInstallResult.SignatureInvalid, "Install_SignatureInvalid"),
         (DriverInstallResult.KnownVulnerableDriver, "Install_KnownVulnerable"),
         (DriverInstallResult.InstallerFailed, "Install_InstallerFailed"),

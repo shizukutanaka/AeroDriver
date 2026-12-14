@@ -10,13 +10,18 @@
     <Compile Include="../../src/AeroDriver.Core/Models/DriverInfo.cs" />
     <Compile Include="../../src/AeroDriver.Core/Models/DriverInstallResult.cs" />
     <Compile Include="../../src/AeroDriver.Core/Models/DriverScanProgress.cs" />
+    <Compile Include="../../src/AeroDriver.Core/Models/DriverInventory.cs" />
     <Compile Include="../../src/AeroDriver.Core/Models/InstallHistoryEntry.cs" />
     <Compile Include="../../src/AeroDriver.Core/Interfaces/IDriverService.cs" />
+    <Compile Include="../../src/AeroDriver.Core/Interfaces/IDriverUpdateSource.cs" />
     <Compile Include="../../src/AeroDriver.Core/Interfaces/ISettingsService.cs" />
     <Compile Include="../../src/AeroDriver.Core/Interfaces/IInstallHistoryService.cs" />
     <Compile Include="../../src/AeroDriver.Core/Helpers/SettingsKeys.cs" />
     <Compile Include="../../src/AeroDriver.Core/Helpers/PlatformGuard.cs" />
+    <Compile Include="../../src/AeroDriver.Core/Helpers/DriverInventoryComparer.cs" />
     <Compile Include="../../src/AeroDriver.Core/Events/DriverUpdateEvents.cs" />
+    <Compile Include="../../src/AeroDriver.Core/Services/PnpUtilDriverSource.cs" />
+    <Compile Include="../../src/AeroDriver.Core/Services/DriverInventoryService.cs" />
     <Compile Include="../../src/AeroDriver.CLI/Program.cs" />
   </ItemGroup>
 </Project>

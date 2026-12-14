@@ -225,4 +225,49 @@
   <data name="Error_WindowsOnly" xml:space="preserve">
     <value>Questo strumento richiede Windows. L’enumerazione dei driver usa WMI, pnputil e Windows Update Agent</value>
   </data>
+  <data name="Cli_InventoryBaselineOption" xml:space="preserve">
+    <value>Percorso del file snapshot di riferimento</value>
+  </data>
+  <data name="Cli_InventoryUpdateBaselineOption" xml:space="preserve">
+    <value>Sostituisci il riferimento con l’inventario corrente dopo il confronto</value>
+  </data>
+  <data name="Cli_InventoryDescription" xml:space="preserve">
+    <value>Confronta l’inventario dei pacchetti driver con uno snapshot di riferimento</value>
+  </data>
+  <data name="Cli_InventoryBaselineCreated" xml:space="preserve">
+    <value>Riferimento dell’inventario dei pacchetti driver creato</value>
+  </data>
+  <data name="Cli_InventoryDiffCaveat" xml:space="preserve">
+    <value>Nessuna differenza significa nessuna modifica rispetto al riferimento; non prova che un pacchetto sia assente</value>
+  </data>
+  <data name="Cli_InventoryNoChanges" xml:space="preserve">
+    <value>Nessuna modifica ai pacchetti driver dal riferimento</value>
+  </data>
+  <data name="Cli_InventoryChanges" xml:space="preserve">
+    <value>Modifiche ai pacchetti driver dal riferimento</value>
+  </data>
+  <data name="Cli_InventoryAdded" xml:space="preserve">
+    <value>Aggiunto</value>
+  </data>
+  <data name="Cli_InventoryRemoved" xml:space="preserve">
+    <value>Rimosso</value>
+  </data>
+  <data name="Cli_InventoryChanged" xml:space="preserve">
+    <value>Modificato</value>
+  </data>
+  <data name="Cli_InventoryBaseline" xml:space="preserve">
+    <value>Riferimento</value>
+  </data>
+  <data name="Cli_InventoryBaselineUpdated" xml:space="preserve">
+    <value>Riferimento dell’inventario dei pacchetti driver aggiornato</value>
+  </data>
+  <data name="Cli_InventoryFailed" xml:space="preserve">
+    <value>Impossibile controllare l’inventario dei pacchetti driver</value>
+  </data>
+  <data name="Install_HashMismatch" xml:space="preserve">
+    <value>L’hash del file scaricato non corrisponde all’hash previsto</value>
+  </data>
+  <data name="Install_NotNewerThanInstalled" xml:space="preserve">
+    <value>Il candidato non è più recente del driver installato</value>
+  </data>
 </root>
