@@ -18,6 +18,18 @@ namespace AeroDriver.Core.Models
         public string? InstallerType { get; set; }
         public string? DeviceClass { get; set; }
 
+        /// <summary>
+        /// 配布メタデータが示すダウンロードファイルの SHA-256(16進64桁)。
+        /// 値がある場合は照合できなければインストールへ進まない。無い場合はこのゲートを適用しない。
+        /// </summary>
+        public string? ExpectedSha256 { get; set; }
+
+        /// <summary>
+        /// Windows Update 配布 URL のコンテンツアドレスに現れる SHA-1(16進40桁)。
+        /// 完全性確認の追加ゲートとして使う。真正性は署名検証と Windows のドライバー署名強制が担う。
+        /// </summary>
+        public string? ExpectedSha1 { get; set; }
+
         /// <summary>カタログ検索等で使う内部ID（Windows Update Catalog の updateId 等）</summary>
         public string? Id { get; set; }
 

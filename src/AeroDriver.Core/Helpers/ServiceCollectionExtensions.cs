@@ -13,18 +13,17 @@ namespace AeroDriver.Core
         {
             services.AddLogging(configure => configure.AddConsole());
 
-            // IHttpClientFactory + 標準レジリエンス（リトライ・サーキットブレーカー・タイムアウト）
-            // Microsoft.Extensions.Http.Resilience が提供する AddStandardResilienceHandler() を使用:
-            //   - 最大3回の指数バックオフリトライ
-            //   - サーキットブレーカー（失敗率 10%超で遮断）
-            //   - 合計タイムアウト 30 秒
+            // IHttpClientFactory。DriverService のドライバー本体ダウンロードは
+            // ResumableFileDownloader が Range 再開と上限3回の間隔つき再試行を行うため、
+            // ここに標準リトライを重ねない(二重化すると実試行回数が掛け算になり、
+            // 再開位置の観測も複雑になる)。VulnerableDriverBlocklist 側には従来どおり
+            // Microsoft.Extensions.Http.Resilience の標準レジリエンスを付ける。
             services.AddHttpClient(nameof(DriverService))
                     .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
                     {
                         PooledConnectionLifetime = TimeSpan.FromMinutes(15),
                         PooledConnectionIdleTimeout = TimeSpan.FromMinutes(2),
-                    })
-                    .AddStandardResilienceHandler();
+                    });
             services.AddHttpClient(nameof(VulnerableDriverBlocklist))
                     .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
                     {
@@ -47,9 +46,12 @@ namespace AeroDriver.Core
             services.AddScoped<IDriverService, DriverService>();
             services.AddScoped<IBackupService, BackupService>();
 
-            // ドライバー更新ソース（IEnumerable<IDriverUpdateSource> で全取得可能）
-            services.AddScoped<IDriverUpdateSource, PnpUtilDriverSource>();
+            // ドライバー更新ソース（IEnumerable<IDriverUpdateSource> で全取得可能）。
+            // PnpUtilDriverSource は棚卸しサービスからも同じ Scoped インスタンスを使う
+            services.AddScoped<PnpUtilDriverSource>();
+            services.AddScoped<IDriverUpdateSource>(sp => sp.GetRequiredService<PnpUtilDriverSource>());
             services.AddScoped<IDriverUpdateSource, WindowsUpdateAgentSource>();
+            services.AddScoped<DriverInventoryService>();
 
             return services;
         }

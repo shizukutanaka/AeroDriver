@@ -25,6 +25,12 @@ namespace AeroDriver.Core.Models
         /// 既存の値の並びを変えないよう末尾に追加している。
         /// </summary>
         SuccessRebootRequired,
+
+        /// <summary>配布メタデータの期待ハッシュとダウンロードファイルが一致しなかった</summary>
+        HashMismatch,
+
+        /// <summary>適用直前の再確認で、候補が現在インストール済みの版より新しくなかった</summary>
+        NotNewerThanInstalled,
     }
 
     public static class DriverInstallResultExtensions

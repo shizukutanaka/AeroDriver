@@ -446,65 +446,23 @@ namespace AeroDriver.Core.Services
                 var tempPath = Path.Combine(Path.GetTempPath(), $"aerodriver_{Guid.NewGuid():N}.tmp");
                 try
                 {
-                    HttpResponseMessage response;
-                    try
+                    // 取得経路の実務上の型:
+                    //  - 途中まで取れた部分ファイルには Range を付けて続きから再開する
+                    //    (サーバーが 200 で Range を無視した場合は壊れないよう最初から取り直す)
+                    //  - ネットワーク断・408/429/5xx は間隔を置いて上限3回まで再試行する
+                    //  - Content-Length の申告と実バイト数の両方で 4 GiB 上限を強制する
+                    var download = await ResumableFileDownloader.DownloadAsync(
+                        _httpClient, driverUpdate.DownloadUrl, tempPath, MaxDownloadBytes, cancellationToken)
+                        .ConfigureAwait(false);
+                    if (!download.Success)
                     {
-                        response = await _httpClient.GetAsync(driverUpdate.DownloadUrl, cancellationToken).ConfigureAwait(false);
-                        response.EnsureSuccessStatusCode();
-                    }
-                    catch (HttpRequestException ex)
-                    {
-                        _logger.LogError(ex, "ドライバーダウンロード失敗: {Url}", driverUpdate.DownloadUrl);
-                        UpdatesInstalled?.Invoke(this, new UpdatesInstalledEventArgs(driverUpdate, false, ex.Message));
+                        _logger.LogWarning(
+                            "ドライバーダウンロードに失敗しました(試行 {Attempts}/{MaxAttempts}): {Error} — {Url}",
+                            download.Attempts, ResumableFileDownloader.MaxDownloadAttempts,
+                            download.Error, driverUpdate.DownloadUrl);
+                        UpdatesInstalled?.Invoke(this, new UpdatesInstalledEventArgs(
+                            driverUpdate, false, download.Error ?? "ダウンロードに失敗しました"));
                         return DriverInstallResult.DownloadFailed;
-                    }
-
-                    using (response)
-                    {
-                        // 宣言された Content-Length で早期に上限超過を弾く（本文を読む前の防御）。
-                        // ヘッダーはサーバー申告値で信用できないため、下のストリーミングでも実バイト数を数える。
-                        // ContentLength は long? かつ 2GB 超もありうるため int へキャストしない
-                        long? declaredLength = response.Content.Headers.ContentLength;
-                        if (declaredLength.HasValue && declaredLength.Value > MaxDownloadBytes)
-                        {
-                            _logger.LogWarning(
-                                "ダウンロードサイズが上限を超えています（宣言 {Declared} バイト > 上限 {Max} バイト）: {Url}",
-                                declaredLength.Value, MaxDownloadBytes, driverUpdate.DownloadUrl);
-                            UpdatesInstalled?.Invoke(this, new UpdatesInstalledEventArgs(
-                                driverUpdate, false, "ダウンロードサイズが上限を超えています"));
-                            return DriverInstallResult.DownloadFailed;
-                        }
-
-                        // ストリーミングのチャンクバッファは固定サイズ（Content-Length サイズを借りると
-                        // サーバー申告値次第で LOH に巨大配列を確保してしまい、ArrayPool の意味がなくなる）。
-                        var buffer = ArrayPool<byte>.Shared.Rent(DownloadChunkBytes);
-                        try
-                        {
-                            using var fs = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None,
-                                bufferSize: 81920, useAsync: true);
-                            using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-                            long total = 0;
-                            int read;
-                            while ((read = await stream.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
-                            {
-                                total += read;
-                                // 実バイト数での上限チェック（Content-Length を偽ったり省略しても防げる）
-                                if (total > MaxDownloadBytes)
-                                {
-                                    _logger.LogWarning(
-                                        "ダウンロードサイズが上限 {Max} バイトを超えたため中止しました: {Url}",
-                                        MaxDownloadBytes, driverUpdate.DownloadUrl);
-                                    UpdatesInstalled?.Invoke(this, new UpdatesInstalledEventArgs(
-                                        driverUpdate, false, "ダウンロードサイズが上限を超えています"));
-                                    return DriverInstallResult.DownloadFailed;
-                                }
-                                await fs.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
-                            }
-                        }
-                        finally
-                        {
-                            ArrayPool<byte>.Shared.Return(buffer);
-                        }
                     }
 
                     // TOCTOU対策: ダウンロード完了直後から署名検証・インストール実行完了まで
@@ -514,12 +472,41 @@ namespace AeroDriver.Core.Services
                     // イメージ読み込みは引き続き可能。
                     using var lockStream = new FileStream(tempPath, FileMode.Open, FileAccess.Read, FileShare.Read);
 
+                    // 配布メタデータに期待ハッシュがある場合は、不一致・不正形式のどちらでも
+                    // 配布/適用へ進まない。警告だけで通すと P-13(ガードが失敗時に開く)になるため、
+                    // このゲートはフェイルクローズ。期待値そのものが無いソースでは適用できないためスキップする
+                    if (!await DownloadHashHelper.VerifyExpectedHashesAsync(
+                            tempPath, driverUpdate.ExpectedSha256, driverUpdate.ExpectedSha1, cancellationToken)
+                            .ConfigureAwait(false))
+                    {
+                        _logger.LogWarning(
+                            "ダウンロードファイルが期待ハッシュと一致しないためインストールを拒否しました: {Url}",
+                            driverUpdate.DownloadUrl);
+                        UpdatesInstalled?.Invoke(this, new UpdatesInstalledEventArgs(
+                            driverUpdate, false, "ダウンロードファイルのハッシュが一致しません"));
+                        return DriverInstallResult.HashMismatch;
+                    }
+
                     // 既知の脆弱ドライバー(BYOVD悪用実績あり)との照合。
                     // Authenticode 署名が有効でも脆弱なドライバーは存在するため、署名検証とは独立した層
                     if (await IsBlockedAsVulnerableAsync(tempPath, cancellationToken).ConfigureAwait(false))
                     {
                         UpdatesInstalled?.Invoke(this, new UpdatesInstalledEventArgs(driverUpdate, false, "既知の脆弱ドライバーです"));
                         return DriverInstallResult.KnownVulnerableDriver;
+                    }
+
+                    // 適用直前の最低版ガード。候補一覧の作成時にも同じ比較をしているが、
+                    // 一覧取得後・ダウンロード中に現在の版が変わり得るため、システムを変更する直前に
+                    // 必ず再確認する。比較材料(HardwareID/両方の版)が揃わない候補では判定できないので
+                    // 従来どおり進める(判定不能だけで更新経路全体を殺さない)
+                    if (!await PassesMinimumVersionGuardAsync(driverUpdate, cancellationToken).ConfigureAwait(false))
+                    {
+                        _logger.LogWarning(
+                            "現在インストール済みの版以上しか認めないガードによりインストールを拒否しました: {DeviceName} {Version}",
+                            driverUpdate.DeviceName, driverUpdate.DriverVersion);
+                        UpdatesInstalled?.Invoke(this, new UpdatesInstalledEventArgs(
+                            driverUpdate, false, "候補が現在インストール済みの版より新しくありません"));
+                        return DriverInstallResult.NotNewerThanInstalled;
                     }
 
                     // 全てのセキュリティゲート(HTTPS・署名・BYOVD照合)を通過した後、
@@ -571,6 +558,38 @@ namespace AeroDriver.Core.Services
                 UpdatesInstalled?.Invoke(this, new UpdatesInstalledEventArgs(driverUpdate, false, ex.Message));
                 return DriverInstallResult.UnknownError;
             }
+        }
+
+        private async Task<bool> PassesMinimumVersionGuardAsync(
+            DriverInfo driverUpdate, CancellationToken cancellationToken)
+        {
+            if (!CanEvaluateMinimumVersionGuard(driverUpdate)) return true;
+
+            // キャッシュではなく実スキャンを使う。直前の再確認が意味を持つのは
+            // 「今インストールされている版」を見たときだけで、TTL 内の古い写しでは
+            // ガードの目的を果たせないため
+            var installedNow = await ScanDriversAsync(null, cancellationToken).ConfigureAwait(false);
+            return !IsBlockedByMinimumVersionGuard(driverUpdate, installedNow);
+        }
+
+        internal static bool CanEvaluateMinimumVersionGuard(DriverInfo candidate)
+            => !string.IsNullOrWhiteSpace(candidate.HardwareID)
+               && !string.IsNullOrWhiteSpace(candidate.DriverVersion);
+
+        /// <summary>
+        /// 候補が現在インストール済みの版より新しくないなら true。
+        /// 対応する現在の版が見つからない場合は downgrade とは言えないため false。
+        /// </summary>
+        internal static bool IsBlockedByMinimumVersionGuard(
+            DriverInfo candidate, IEnumerable<DriverInfo> installedDrivers)
+        {
+            ArgumentNullException.ThrowIfNull(candidate);
+            ArgumentNullException.ThrowIfNull(installedDrivers);
+            if (!CanEvaluateMinimumVersionGuard(candidate)) return false;
+
+            var installedByHardwareId = BuildInstalledIndex(installedDrivers);
+            if (!installedByHardwareId.TryGetValue(candidate.HardwareID!, out var current)) return false;
+            return VersionHelper.Compare(candidate.DriverVersion, current.DriverVersion) <= 0;
         }
 
         /// <summary>
