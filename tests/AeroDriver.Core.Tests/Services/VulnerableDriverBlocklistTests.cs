@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http;
 using System.Security.Cryptography;
+using System.Text;
 using AeroDriver.Core.Services;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -60,6 +61,51 @@ public class VulnerableDriverBlocklistTests : IDisposable
 
         await act.Should().NotThrowAsync();
         (await blocklist.IsKnownVulnerableAsync(driverFile)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task IsKnownVulnerable_CacheLargerThanLimit_FailsOpenWithoutUsingContainedHash()
+    {
+        var driverFile = CreateTempFile("oversized cache regression driver");
+        var sha256 = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(driverFile)));
+        var json = $$"""[{"KnownVulnerableSamples":[{"SHA256":"{{sha256}}"}]}]""";
+
+        // ダウンロード側と同じ 64 MiB を 1 バイト超えるキャッシュ。JSON の後ろの空白は
+        // JSON として有効なので、上限がなければ収録ハッシュで照合が True になる。
+        var cacheFile = await CreatePaddedCacheFileAsync(json, VulnerableDriverBlocklist.MaxBlocklistBytes + 1);
+        var blocklist = new TestableBlocklist(
+            NullLogger<VulnerableDriverBlocklist>.Instance,
+            new HttpClient(new NotImplementedHandler()),
+            cacheFile);
+
+        Func<Task> act = () => blocklist.IsKnownVulnerableAsync(driverFile);
+
+        await act.Should().NotThrowAsync();
+        (await blocklist.IsKnownVulnerableAsync(driverFile)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task IsKnownVulnerable_OversizedStaleCacheAfterDownloadFailure_FailsOpenWithoutUsingContainedHash()
+    {
+        var driverFile = CreateTempFile("oversized fallback cache regression driver");
+        var sha256 = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(driverFile)));
+        var json = $$"""[{"KnownVulnerableSamples":[{"SHA256":"{{sha256}}"}]}]""";
+        var cacheFile = await CreatePaddedCacheFileAsync(json, VulnerableDriverBlocklist.MaxBlocklistBytes + 1);
+        File.SetLastWriteTimeUtc(cacheFile, DateTime.UtcNow.AddDays(-8));
+
+        // キャッシュが古いため一度ダウンロードを試し、失敗後のフォールバック読み込みでも
+        // 同じ上限が効くことを確認する(読み込み経路が2本ある P-01 の再発防止)。
+        var handler = new SequencedHandler(new string?[] { null });
+        var blocklist = new TestableBlocklist(
+            NullLogger<VulnerableDriverBlocklist>.Instance,
+            new HttpClient(handler),
+            cacheFile);
+
+        Func<Task> act = () => blocklist.IsKnownVulnerableAsync(driverFile);
+
+        await act.Should().NotThrowAsync();
+        (await blocklist.IsKnownVulnerableAsync(driverFile)).Should().BeFalse();
+        handler.CallCount.Should().Be(1);
     }
 
     [Fact]
@@ -123,6 +169,34 @@ public class VulnerableDriverBlocklistTests : IDisposable
             NullLogger<VulnerableDriverBlocklist>.Instance,
             new HttpClient(new NotImplementedHandler()),
             cacheFile);
+    }
+
+    private async Task<string> CreatePaddedCacheFileAsync(string json, long totalBytes)
+    {
+        var cacheFile = Path.Combine(Path.GetTempPath(), $"test_loldrivers_{Guid.NewGuid():N}.json");
+        _tempFiles.Add(cacheFile);
+
+        var jsonBytes = Encoding.UTF8.GetBytes(json);
+        if (jsonBytes.Length > totalBytes)
+            throw new ArgumentOutOfRangeException(nameof(totalBytes));
+
+        await using (var stream = new FileStream(cacheFile, FileMode.CreateNew, FileAccess.Write, FileShare.None,
+                         bufferSize: 81920, useAsync: true))
+        {
+            await stream.WriteAsync(jsonBytes);
+            var remaining = totalBytes - jsonBytes.Length;
+            var padding = new byte[81920];
+            Array.Fill(padding, (byte)' ');
+            while (remaining > 0)
+            {
+                var write = (int)Math.Min(remaining, padding.Length);
+                await stream.WriteAsync(padding.AsMemory(0, write));
+                remaining -= write;
+            }
+        }
+
+        File.SetLastWriteTimeUtc(cacheFile, DateTime.UtcNow);
+        return cacheFile;
     }
 
     private string CreateTempFile(string content)

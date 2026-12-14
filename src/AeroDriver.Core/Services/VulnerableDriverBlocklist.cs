@@ -45,7 +45,7 @@ namespace AeroDriver.Core.Services
         /// 配信元が乗っ取られたり応答が肥大したりすると OOM でプロセスごと落ちる。
         /// 現在の drivers.json は十数 MB なので 64 MiB は十分に余裕がある。
         /// </summary>
-        private const long MaxBlocklistBytes = 64L * 1024 * 1024;
+        internal const long MaxBlocklistBytes = 64L * 1024 * 1024;
 
         public VulnerableDriverBlocklist(ILogger<VulnerableDriverBlocklist> logger, HttpClient httpClient)
             : this(logger, httpClient, Path.Combine(
@@ -123,7 +123,8 @@ namespace AeroDriver.Core.Services
             if (File.Exists(_cacheFile) &&
                 (UtcNow - File.GetLastWriteTimeUtc(_cacheFile)) < _cacheLifetime)
             {
-                var cached = ParseSafe(await File.ReadAllTextAsync(_cacheFile, ct).ConfigureAwait(false));
+                var cachedJson = await ReadCacheBoundedAsync(ct).ConfigureAwait(false);
+                var cached = cachedJson == null ? FrozenSet<string>.Empty : ParseSafe(cachedJson);
                 _logger.LogInformation("脆弱ドライバーリストをキャッシュから読み込みました ({Count} ハッシュ)", cached.Count);
                 return cached;
             }
@@ -161,7 +162,10 @@ namespace AeroDriver.Core.Services
                 _logger.LogError(ex, "脆弱ドライバーリストのダウンロードに失敗しました。キャッシュを使用します");
 
                 if (File.Exists(_cacheFile))
-                    return ParseSafe(await File.ReadAllTextAsync(_cacheFile, ct).ConfigureAwait(false));
+                {
+                    var cachedJson = await ReadCacheBoundedAsync(ct).ConfigureAwait(false);
+                    return cachedJson == null ? FrozenSet<string>.Empty : ParseSafe(cachedJson);
+                }
 
                 // 空 = 照合スキップ(フェイルオープン)。FailOpenRetryInterval 後に再試行される
                 return FrozenSet<string>.Empty;
@@ -202,6 +206,43 @@ namespace AeroDriver.Core.Services
                 {
                     throw new InvalidOperationException(
                         $"脆弱ドライバーリストが上限 {MaxBlocklistBytes} バイトを超えました");
+                }
+                buffer.Write(chunk, 0, read);
+            }
+
+            return System.Text.Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
+        }
+
+        /// <summary>
+        /// キャッシュファイルを上限付きで読み込む。サイズの事前検査だけでは、検査後に
+        /// ファイルが伸長された場合に上限を超えてメモリへ展開するため、読み込み中の
+        /// 累計バイト数でも上限を適用する。上限超過はフェイルオープン(空集合)とし、
+        /// ParseSafe と同じく例外を照合呼び出し元へ漏らさない。
+        /// </summary>
+        private async Task<string?> ReadCacheBoundedAsync(CancellationToken ct)
+        {
+            using var stream = new FileStream(_cacheFile, FileMode.Open, FileAccess.Read, FileShare.Read,
+                bufferSize: 81920, useAsync: true);
+
+            if (stream.Length > MaxBlocklistBytes)
+            {
+                _logger.LogError(
+                    "脆弱ドライバーリストのキャッシュサイズ {Size} が上限 {MaxBytes} を超えています。照合をスキップします",
+                    stream.Length, MaxBlocklistBytes);
+                return null;
+            }
+
+            using var buffer = new MemoryStream((int)stream.Length);
+            var chunk = new byte[81920];
+            int read;
+            while ((read = await stream.ReadAsync(chunk, ct).ConfigureAwait(false)) > 0)
+            {
+                if (buffer.Length + read > MaxBlocklistBytes)
+                {
+                    _logger.LogError(
+                        "脆弱ドライバーリストのキャッシュが読み込み中に上限 {MaxBytes} バイトを超えました。照合をスキップします",
+                        MaxBlocklistBytes);
+                    return null;
                 }
                 buffer.Write(chunk, 0, read);
             }
