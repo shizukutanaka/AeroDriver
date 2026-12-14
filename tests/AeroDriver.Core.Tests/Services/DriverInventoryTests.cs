@@ -1,0 +1,147 @@
+using AeroDriver.Core.Helpers;
+using AeroDriver.Core.Models;
+using AeroDriver.Core.Services;
+using FluentAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
+using Xunit;
+
+namespace AeroDriver.Core.Tests.Services;
+
+public class DriverInventoryTests
+{
+    private static DriverInventoryEntry Entry(
+        string inf, string version = "1.0.0.0", string provider = "Contoso")
+        => new()
+        {
+            InfName = inf,
+            DriverVersion = version,
+            DriverProviderName = provider,
+            DeviceClass = "Network adapters",
+            DriverDate = new DateTime(2026, 1, 2),
+            IsWHQLCertified = true,
+        };
+
+    [Fact]
+    public void Compare_NoChanges_ReturnsEmptyDiff()
+    {
+        var baseline = new DriverInventorySnapshot { Packages = { Entry("oem0.inf") } };
+        var current = new DriverInventorySnapshot { Packages = { Entry("oem0.inf") } };
+
+        var diff = DriverInventoryComparer.Compare(current, baseline);
+
+        diff.HasChanges.Should().BeFalse();
+        diff.Added.Should().BeEmpty();
+        diff.Removed.Should().BeEmpty();
+        diff.Changed.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Compare_AddedRemovedAndChanged_AreClassifiedByPublishedInfName()
+    {
+        var baseline = new DriverInventorySnapshot
+        {
+            Packages =
+            {
+                Entry("oem0.inf", "1.0.0.0"),
+                Entry("oem1.inf", "2.0.0.0"),
+                Entry("oem2.inf", "3.0.0.0"),
+            },
+        };
+        var current = new DriverInventorySnapshot
+        {
+            Packages =
+            {
+                Entry("oem0.inf", "1.0.0.0"),
+                Entry("oem1.inf", "2.1.0.0"),
+                Entry("oem3.inf", "4.0.0.0"),
+            },
+        };
+
+        var diff = DriverInventoryComparer.Compare(current, baseline);
+
+        diff.Added.Should().HaveCount(1);
+        diff.Added[0].InfName.Should().Be("oem3.inf");
+        diff.Removed.Should().HaveCount(1);
+        diff.Removed[0].InfName.Should().Be("oem2.inf");
+        diff.Changed.Should().HaveCount(1);
+        diff.Changed[0].Baseline.DriverVersion.Should().Be("2.0.0.0");
+        diff.Changed[0].Current.DriverVersion.Should().Be("2.1.0.0");
+    }
+
+    [Fact]
+    public void Compare_InfNameCaseDifference_IsSamePackage()
+    {
+        var baseline = new DriverInventorySnapshot { Packages = { Entry("OEM0.INF") } };
+        var current = new DriverInventorySnapshot { Packages = { Entry("oem0.inf") } };
+
+        DriverInventoryComparer.Compare(current, baseline).HasChanges.Should().BeFalse();
+    }
+
+    [Fact]
+    public void FromDrivers_DeduplicatesAndSortsByInfName()
+    {
+        var snapshot = DriverInventorySnapshot.FromDrivers(
+            new[]
+            {
+                new DriverInfo { InfName = "oem9.inf", DriverVersion = "2" },
+                new DriverInfo { InfName = "oem1.inf", DriverVersion = "1" },
+                new DriverInfo { InfName = "OEM1.INF", DriverVersion = "duplicate" },
+                new DriverInfo { InfName = null, DriverVersion = "ignored" },
+            },
+            new DateTime(2026, 12, 15, 0, 0, 0, DateTimeKind.Utc));
+
+        snapshot.Packages.Should().HaveCount(2);
+        snapshot.Packages[0].InfName.Should().Be("oem1.inf");
+        snapshot.Packages[1].InfName.Should().Be("oem9.inf");
+        snapshot.Packages[0].DriverVersion.Should().Be("1");
+    }
+
+    [Fact]
+    public async Task SaveAndLoadSnapshot_RoundTripsPackages()
+    {
+        var service = new DriverInventoryService(
+            new PnpUtilDriverSource(NullLogger<PnpUtilDriverSource>.Instance));
+        var path = Path.Combine(Path.GetTempPath(), $"aerodriver_inv_{Guid.NewGuid():N}", "baseline.json");
+        var snapshot = new DriverInventorySnapshot
+        {
+            SchemaVersion = 1,
+            CapturedAtUtc = new DateTime(2026, 12, 15, 1, 2, 3, DateTimeKind.Utc),
+            Packages = { Entry("oem0.inf", "1.2.3.4") },
+        };
+
+        await service.SaveSnapshotAsync(snapshot, path);
+        var loaded = await service.LoadSnapshotAsync(path);
+
+        loaded.Should().NotBeNull();
+        loaded!.Packages.Should().HaveCount(1);
+        loaded.Packages[0].InfName.Should().Be("oem0.inf");
+        loaded.Packages[0].DriverVersion.Should().Be("1.2.3.4");
+        loaded.CapturedAtUtc.Should().Be(snapshot.CapturedAtUtc);
+    }
+
+    [Fact]
+    public async Task LoadSnapshot_MissingFile_ReturnsNull()
+    {
+        var service = new DriverInventoryService(
+            new PnpUtilDriverSource(NullLogger<PnpUtilDriverSource>.Instance));
+        var path = Path.Combine(Path.GetTempPath(), $"aerodriver_inv_{Guid.NewGuid():N}", "missing.json");
+
+        var loaded = await service.LoadSnapshotAsync(path);
+
+        loaded.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task SaveSnapshot_DoesNotLeaveTemporaryFile()
+    {
+        var service = new DriverInventoryService(
+            new PnpUtilDriverSource(NullLogger<PnpUtilDriverSource>.Instance));
+        var dir = Path.Combine(Path.GetTempPath(), $"aerodriver_inv_{Guid.NewGuid():N}");
+        var path = Path.Combine(dir, "baseline.json");
+
+        await service.SaveSnapshotAsync(new DriverInventorySnapshot(), path);
+
+        File.Exists(path).Should().BeTrue();
+        Directory.GetFiles(dir, "*.tmp").Should().BeEmpty();
+    }
+}

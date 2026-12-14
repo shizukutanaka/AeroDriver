@@ -48,8 +48,6 @@ namespace AeroDriver.Core.Services
 
         private const int StreamReadChunkChars = 8192;
 
-        private static readonly char[] LabelSeparators = [':', '：'];
-
         private readonly ILogger<PnpUtilDriverSource> _logger;
 
         public string SourceName => "pnputil";
@@ -79,8 +77,8 @@ namespace AeroDriver.Core.Services
 
         /// <summary>
         /// pnputil /enum-drivers でドライバーストア全体を列挙します。
-        /// 対応する Windows では XML 出力を使い、非対応の Windows ではテキスト出力を
-        /// ラベル名に依存しない順序と値の形から読み取ります。
+        /// Microsoft がスクリプト処理に指定する XML 構造化出力だけを読みます。
+        /// 既定/テキスト出力はローカライズされ変更され得るため、一切機械処理しません。
         /// </summary>
         public async Task<IReadOnlyList<DriverInfo>> GetInstalledDriversAsync(
             CancellationToken cancellationToken = default)
@@ -94,11 +92,11 @@ namespace AeroDriver.Core.Services
                 return xmlDrivers;
             }
 
-            // Windows 10 など /format xml を持たない pnputil ではテキスト出力になる。
-            // この出力は Microsoft がローカライズされると明記しているため、英語ラベルではなく
-            // エントリ内の行順と .inf/日付+バージョンという値の形だけを手がかりに読む。
-            var output = await RunPnpUtilAsync(["/enum-drivers"], cancellationToken).ConfigureAwait(false);
-            return ParseEnumOutput(output);
+            // /format xml を持たない Windows や、オプション拒否時に usage テキストを返す
+            // pnputil を黙ってテキスト解析しない。不完全/非構造化な出力を「0件」に
+            // 化けさせないよう、棚卸し不能として明示的に失敗させる
+            throw new InvalidOperationException(
+                "pnputil が XML 構造化出力を返しませんでした。テキスト出力はローカライズされるため解析しません");
         }
 
         private async Task<string> RunPnpUtilAsync(string[] args, CancellationToken ct)
@@ -148,7 +146,11 @@ namespace AeroDriver.Core.Services
 
                 if (process.ExitCode != 0)
                 {
+                    // 非ゼロ終了時に stdout が偶然 XML として読めても、それは完全な
+                    // 棚卸しの証拠にならない。部分列挙を成功に化けさせず、呼び出し側に
+                    // 「構造化出力を得られなかった」失敗として扱わせる
                     _logger.LogWarning("pnputil 終了コード {Code}: {Error}", process.ExitCode, error);
+                    return string.Empty;
                 }
 
                 return output;
@@ -271,26 +273,9 @@ namespace AeroDriver.Core.Services
 
         private IReadOnlyList<DriverInfo> ParseEnumOutput(string output)
         {
-            var xmlDrivers = TryParseXmlEnumOutput(output);
-            if (xmlDrivers != null) return xmlDrivers;
-
-            var drivers = new List<DriverInfo>();
-            if (string.IsNullOrWhiteSpace(output)) return drivers;
-
-            // pnputil のテキスト出力は空行区切りのエントリ。
-            // ラベル文字列は Windows の表示言語で変わるため、ここではラベル名を見ない。
-            var blocks = output.Split(
-                new[] { "\r\n\r\n", "\n\n" },
-                StringSplitOptions.RemoveEmptyEntries);
-
-            foreach (var block in blocks)
-            {
-                var driver = ParseTextBlock(block);
-                if (driver != null) drivers.Add(driver);
-            }
-
-            _logger.LogInformation("pnputil から {Count} 件のドライバーを取得しました", drivers.Count);
-            return drivers;
+            // パーサーの入口でもテキスト形式を受け付けない。XML として解釈できない
+            // 入力は空を返し、実行経路側(GetInstalledDriversAsync)が失敗として扱う
+            return TryParseXmlEnumOutput(output) ?? Array.Empty<DriverInfo>();
         }
 
         private static IReadOnlyList<DriverInfo>? TryParseXmlEnumOutput(string output)
@@ -361,75 +346,6 @@ namespace AeroDriver.Core.Services
             {
                 return null;
             }
-        }
-
-        private static DriverInfo? ParseTextBlock(string block)
-        {
-            // 値だけを順序どおりに集める。ラベルはローカライズされるためキーとして使わない。
-            // 区切りは ASCII コロンと全角コロンの両方を許容する。
-            var values = new List<string>();
-            foreach (var rawLine in block.Split('\n'))
-            {
-                var line = rawLine.Trim();
-                var colon = line.IndexOfAny(LabelSeparators);
-                if (colon < 0 || string.IsNullOrWhiteSpace(line[..colon])) continue;
-                values.Add(line[(colon + 1)..].Trim());
-            }
-
-            // 公開名はエントリの先頭に来る .inf 値。元の INF 名も .inf だが、
-            // 出力順では公開名が先なので最初の .inf を公開名として確定できる。
-            var publishedIndex = -1;
-            for (var i = 0; i < values.Count; i++)
-            {
-                if (!LooksLikeInfFileName(values[i])) continue;
-                publishedIndex = i;
-                break;
-            }
-            if (publishedIndex < 0) return null;
-
-            var providerIndex = publishedIndex + 1;
-            if (providerIndex < values.Count && LooksLikeInfFileName(values[providerIndex]))
-            {
-                // 新しい pnputil には Original Name 行がある。古い出力には無いため、
-                // 2 個目の .inf があるときだけプロバイダー位置を1つ送る。
-                providerIndex++;
-            }
-
-            var provider = providerIndex < values.Count ? values[providerIndex] : null;
-            var deviceClass = providerIndex + 1 < values.Count ? values[providerIndex + 1] : null;
-
-            // バージョン行は「日付 バージョン」という値の形で特定する。
-            // Class Version 等の追加行があっても日付を伴わないため混同しない。
-            var versionIndex = -1;
-            DateTime driverDate = default;
-            string? driverVersion = null;
-            for (var i = publishedIndex + 1; i < values.Count; i++)
-            {
-                if (!TryParseDriverVersionAndDate(values[i], out var parsedDate, out var parsedVersion)) continue;
-                versionIndex = i;
-                driverDate = parsedDate;
-                driverVersion = parsedVersion;
-                break;
-            }
-
-            // 署名者名はバージョン行の直後。空値でも行として残るため、
-            // 未署名(空)と属性行(Universal 等)を取り違えない。
-            var signer = versionIndex >= 0 && versionIndex + 1 < values.Count
-                ? values[versionIndex + 1]
-                : null;
-
-            return new DriverInfo
-            {
-                InfName = values[publishedIndex],
-                DriverProviderName = provider,
-                DeviceClass = deviceClass,
-                DriverDate = driverDate,
-                DriverVersion = driverVersion,
-                UpdateSource = "pnputil",
-                IsWHQLCertified = signer?.Contains(
-                    "Microsoft Windows Hardware Compatibility",
-                    StringComparison.OrdinalIgnoreCase) == true,
-            };
         }
 
         private static bool TryParseDriverVersionAndDate(
