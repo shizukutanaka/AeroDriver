@@ -104,6 +104,27 @@
 - `[LoggerMessage]`ソースジェネレーターによるホットパスのログ最適化
 - `SettingsService`: `JsonSerializerContext`ソースジェネレーション(リフレクション不要)
 
+### ローカル永続ファイルの上限つき読み込み(2026-12-16)
+
+`%LOCALAPPDATA%\AeroDriver` 配下の履歴・設定は「自アプリが書く小さなファイル」ではあるが、
+ファイルの置き場所自体は利用者プロファイル配下であり、同じ利用者の別プロセスが内容を
+差し込める。昇格して動かすドライバー管理ツールがこのファイルを無制限に読むと、
+非昇格プロセスが用意した大きなファイルだけでメモリを圧迫できた。また履歴の
+`DeviceName`/`DeviceId`/`HardwareId`/バージョン/入手元は WMI または更新元メタデータ由来で、
+`InstallHistoryService` には項目長の検証がない。
+
+実測した書き込み側の通常サイズは次のとおり(測定はシリアライザー実出力):
+設定は既定190バイト、現在のUI/CLIから到達できる最大値の組み合わせで208バイト。
+履歴は代表的な1件446バイトで、5 MiB では約11,755件分。ただし履歴は切り詰め判定が
+追記前であり、1件が異常に大きいと判定をすり抜けてファイルを上限以上にできた。
+
+このため `Helpers/BoundedFileReader.cs` を追加し、読み込み中の累計バイト数でも上限を
+適用する。設定は 64 KiB を超えるファイルを既定値へフォールバックし、上限内の
+未知プロパティを持つ JSON は従来どおり読む。履歴は 8 MiB の読み込み上限で
+**末尾(新しい側)**だけを復元し、先頭が行の途中ならその断片を捨てる。履歴の切り詰めも
+全行読みをやめ、末尾 2.5 MiB に収まる完全な行だけを残す。回帰テストと
+`tools/offline-verify` で、巨大ファイル/巨大な1行/上限内JSON/上限超過JSONを検証済み。
+
 ---
 
 ## 2. 存在しない機能(過去にREADME等で虚偽記載されていたもの)
@@ -192,6 +213,7 @@ de-DE/es-ES/fr-FR/it-IT/ko-KR/pt-BR/ru-RU/zh-CN の8言語すべてに en-US と
 | pnputil出力の無制限読み込み(横展開) | `BackupService.cs`(`ExportDriverFilesAsync`, `ReinstallDriverFileAsync`) | 並行読みはされていたが`ReadToEndAsync`で上限がなく、異常な出力を出す相手(別バイナリへの差し替え等)でメモリを際限なく消費しえた。列挙系`PnpUtilDriverSource`(16Mi文字)の上限化の横展開として、単一パッケージ操作向けに stdout 1Mi文字/stderr 保持64Ki文字の上限を導入。読み取り実体は`PnpUtilDriverSource`の上限付きヘルパーを再利用し、stdout超過は`PnpUtilOutputTooLargeException`で失敗として表面化(部分出力を正常扱いしない)、stderr超過分は読み捨てて警告ログに残す。上限超過で読み取りが先に失敗した場合は子プロセスを止めてから例外を伝播(パイプ書き込みでブロックした子を待ち続けない)。上限内/境界/超過/stderr読み捨て/並行読み/キャンセル伝播の6ケースを単体テストで検証。なお`DriverService`のインストーラー実行経路3箇所(`InstallFromFileAsync`のpnputil/exe/msi、`InstallFromCabAsync`のexpand.exe/pnputil)は**出力リダイレクト自体を行っていない**ため、パイプ詰まりも無制限メモリ読み込みも構造的に発生しないことを棚卸しで確認済み(成否は終了コードのみで判定) |
 | INFファイル名のパストラバーサル | `DriverService.PopulateFileDerivedInfo` | WMI由来の`InfName`をそのまま`Path.Combine`していたため`".."`を含む値でドライバーディレクトリ外のファイルを`InfContent`に読み込めた(不正な文字によるクラッシュ防止とは別問題)。`Path.GetFileName`でファイル名部分のみ抽出するよう修正 |
 | INF本文の無制限読み込み | `DriverService.PopulateFileDerivedInfo` | INFファイルを`File.ReadAllText`で無制限に読んでおり、異常に肥大したINFが`InfContent`へ全量展開されて詳細取得だけでメモリを圧迫しえた。`ReadInfContentCapped`を切り出して5 MiBまで読む実装にし、超過時は日本語の切り捨て注記行を末尾に付ける。上限以下は従来どおり全文、存在しないファイルはnull。上限内/境界/超過/不在の4ケースを単体テストで検証 |
+| ローカル履歴/設定の無制限読み込み | `InstallHistoryService.cs`, `SettingsService.cs` | インストール履歴は `File.ReadAllLinesAsync`、設定は `File.ReadAllText` で、利用者プロファイル配下のファイルを上限なくメモリへ展開していた。履歴はWMI/更新元由来の長さ未検証文字列を含み、自己書き込み経路でも1件の異常な巨大化を防げなかった。設定は自アプリの通常出力が約208バイトと小さいが、ファイル自体は外部から差し込めた。`BoundedFileReader` で設定64 KiB・履歴末尾8 MiBに制限し、履歴切り詰めも末尾2.5 MiBのbounded readに変更。巨大ファイル・巨大な1行・上限内/超過の設定を回帰テスト化 |
 | 簡易署名検証 | `AuthenticodeHelper.cs` | `X509Certificate2.CreateFromSignedFile`+`X509Chain.Build`だけでは、ファイルの証明書テーブルから証明書を抜き出してチェーン検証するだけで、PKCS#7署名が実際に現在のファイルバイト列を対象にしているかを確認できていなかった。ネイティブ`WinVerifyTrust`(wintrust.dll)による本来のAuthenticode検証に置き換え |
 | ログの引数取り違え | `LanguageService.cs` | 非対応カルチャからのフォールバック時、`_currentCulture`をen-USに再代入した*後*に`_currentCulture.Name`をログに使っており、「非対応だったカルチャ」欄が常に`en-US`と表示され診断不能になっていた |
 
