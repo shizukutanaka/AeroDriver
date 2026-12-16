@@ -110,9 +110,15 @@ public class DriverServiceTests
         // 「このソースは0件」に矮小化せず呼び出し元へ伝播しなければならない
         // (ネットワークエラー等の通常の障害とは異なる扱いが必要)
         using var cts = new CancellationTokenSource();
+        var cachedDriversField = typeof(DriverService).GetField(
+            "_cachedDrivers", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+        var cacheExpiryField = typeof(DriverService).GetField(
+            "_cacheExpiry", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+        cachedDriversField.SetValue(_sut, new List<DriverInfo>());
+        cacheExpiryField.SetValue(_sut, DateTime.UtcNow.AddMinutes(1));
 
         _source1.SearchUpdatesAsync(Arg.Any<CancellationToken>())
-                .Returns<IReadOnlyList<DriverInfo>>(_ => throw new OperationCanceledException(cts.Token));
+                .ThrowsAsync(new OperationCanceledException(cts.Token));
         _source2.SearchUpdatesAsync(Arg.Any<CancellationToken>())
                 .Returns(Array.Empty<DriverInfo>());
 
@@ -222,7 +228,7 @@ public class DriverServiceTests
     public async Task InstallDriverUpdate_BackupEnabled_CallsBackupService()
     {
         _settings.BackupEnabled.Returns(true);
-        _backup.BackupDriverAsync(Arg.Any<DriverInfo>()).Returns(Task.CompletedTask);
+        _backup.BackupDriverAsync(Arg.Any<DriverInfo>()).Returns(Task.FromResult(true));
 
         var driver = new DriverInfo { DeviceID = "DEV001", DownloadUrl = null };
         await _sut.InstallDriverUpdateWithResultAsync(driver);

@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using AeroDriver.Core.Helpers;
 using AeroDriver.Core.Interfaces;
 using Microsoft.Extensions.Logging;
 
@@ -22,6 +23,13 @@ namespace AeroDriver.Core.Services
         // 片方の変更が失われないよう lock で排他する
         private readonly object _lock = new();
         private SettingsData _data;
+
+        /// <summary>
+        /// 設定ファイルの読み込み上限。現在アプリが書く JSON は Windows の CRLF でも約216バイトで、
+        /// 64 KiB は将来の項目追加に対する十分な余裕。利用者プロファイル配下のファイルを
+        /// 昇格プロセスが読むため、「自アプリだけが書く小さなファイル」という前提だけには依存しない。
+        /// </summary>
+        internal const long MaxSettingsFileBytes = 64 * 1024;
 
         public SettingsService(ILogger<SettingsService> logger)
             : this(logger, Path.Combine(
@@ -160,7 +168,15 @@ namespace AeroDriver.Core.Services
             {
                 if (!File.Exists(_settingsPath)) return SettingsData.Default;
 
-                var json = File.ReadAllText(_settingsPath);
+                var json = BoundedFileReader.ReadUtf8Bounded(_settingsPath, MaxSettingsFileBytes);
+                if (json == null)
+                {
+                    _logger.LogWarning(
+                        "設定ファイルが読み込み上限 {MaxBytes} バイトを超えています。デフォルト値を使用します: {Path}",
+                        MaxSettingsFileBytes, _settingsPath);
+                    return SettingsData.Default;
+                }
+
                 var data = JsonSerializer.Deserialize(json, SettingsJsonContext.Default.SettingsData)
                            ?? SettingsData.Default;
                 var clampedGenerations = Math.Max(1, data.MaxBackupGenerations);

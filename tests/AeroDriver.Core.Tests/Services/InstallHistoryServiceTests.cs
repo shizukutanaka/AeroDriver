@@ -1,3 +1,4 @@
+using System.Text.Json;
 using AeroDriver.Core.Models;
 using AeroDriver.Core.Services;
 using FluentAssertions;
@@ -150,6 +151,76 @@ public class InstallHistoryServiceTests : IDisposable
 
         var all = await sut.GetHistoryAsync();
         all.Should().HaveCount(20, "並行追記でも行が破損してはいけない");
+    }
+
+    [Fact]
+    public async Task GetHistory_OversizedFile_ReturnsNewestBoundedTail()
+    {
+        // install-history.jsonl は利用者プロファイル配下にあり、非昇格プロセスでも差し込める。
+        // 上限なしで全行読むと昇格済みプロセスのメモリを圧迫できるため、異常に大きい
+        // ファイルでは末尾(新しい側)の bounded window だけを復元する
+        var sut = Create(out var path);
+        var written = 0;
+        var sb = new System.Text.StringBuilder();
+        while (sb.Length < InstallHistoryService.MaxHistoryReadBytes + 4096)
+        {
+            sb.Append(JsonSerializer.Serialize(Entry($"Device{written:D8}", "1.0"))).Append('\n');
+            written++;
+        }
+        await File.WriteAllTextAsync(path, sb.ToString());
+
+        var entries = await sut.GetHistoryAsync();
+
+        (entries.Count > 0).Should().BeTrue();
+        entries.Count.Should().BeLessThan(written, "読み込みは全件ではなく末尾の上限範囲に制限されるべき");
+        entries[0].DeviceName.Should().Be($"Device{written - 1:D8}", "最新の行は末尾にあるため失われてはいけない");
+        entries.Select(e => e.DeviceName).Should().NotContain("Device00000000", "古い先頭側は上限の外に落ちる");
+    }
+
+    [Fact]
+    public async Task GetHistory_HugeSingleLine_DoesNotHideFollowingNewestEntry()
+    {
+        // DeviceName 等は WMI/更新元由来で長さが未検証。1行だけで読み込み上限を超える
+        // 異常行があっても、続く新しい正常行は末尾窗口に入る限り復元できるべき
+        var sut = Create(out var path);
+        var hugeDevice = new string('x', (int)InstallHistoryService.MaxHistoryReadBytes + 1024);
+        await File.WriteAllTextAsync(path, JsonSerializer.Serialize(Entry(hugeDevice, "1.0")) + "\n");
+        await File.AppendAllTextAsync(path, JsonSerializer.Serialize(Entry("SmallNewest", "2.0")) + "\n");
+
+        var entries = await sut.GetHistoryAsync();
+
+        entries.Should().HaveCount(1);
+        entries[0].DeviceName.Should().Be("SmallNewest");
+    }
+
+    [Fact]
+    public async Task Record_PreexistingOversizedFile_TrimsWithoutReadingWholeFileAndKeepsNewest()
+    {
+        // 既存の切り詰めは「5 MiB 超なら新しい側を残す」安全網だが、切り詰め自身が
+        // 全行読みだと巨大ファイルを直す途中にメモリを使い切る。バイト上限付きで
+        // 末尾を残すことを間接的に検証する
+        var sut = Create(out var path);
+        var written = 0;
+        var sb = new System.Text.StringBuilder();
+        while (sb.Length < InstallHistoryService.MaxFileSizeBytes + 4096)
+        {
+            sb.Append(JsonSerializer.Serialize(Entry($"seq-{written:D8}", "1.0"))).Append('\n');
+            written++;
+        }
+        await File.WriteAllTextAsync(path, sb.ToString());
+        var before = new FileInfo(path).Length;
+
+        await sut.RecordAsync(Entry("Newest", "9.9"));
+
+        var after = new FileInfo(path).Length;
+        after.Should().BeLessThan(before);
+        after.Should().BeLessThan(InstallHistoryService.MaxFileSizeBytes,
+            "末尾 2.5 MiB へ切り詰めてから1件追記するため、通常の1件サイズでは再び 5 MiB を超えない");
+
+        var entries = await sut.GetHistoryAsync();
+        (entries.Count > 0).Should().BeTrue();
+        entries[0].DeviceName.Should().Be("Newest");
+        entries.Select(e => e.DeviceName).Should().NotContain("seq-00000000");
     }
 
     public void Dispose()

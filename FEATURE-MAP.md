@@ -17,7 +17,7 @@
 | バックアップ世代の一覧 | `AeroDriver.CLI.exe backups --device-id <id>` | `backups` / `RunListBackupsAsync` / `GetAvailableBackupsAsync` | 世代名を新しい順に表示。世代指定ロールバックの `backupVersion` に使う |
 | ロールバック | `AeroDriver.CLI.exe rollback --device-id <id> [--version <世代>]` | `rollback` / `--version` / `RunRollbackAsync` / `RollbackDriverAsync` | 管理者権限が必要。`--version` 省略時は最新世代 |
 | ドライバー詳細の表示 | `AeroDriver.CLI.exe details --device-id <id>` | `details` / `RunDetailsAsync` / `GetDriverDetailsAsync` | 非管理者で実行可。基本情報、Authenticode 情報、生の WMI プロパティを表示 |
-| インストール履歴の表示 | `AeroDriver.CLI.exe history [--limit N]` | `history` / `--limit` / `RunHistoryAsync` / `InstallHistoryService.GetHistoryAsync` | 既定は 20 件。`--limit 0` で全件。ローカル JSONL の監査証跡で、外部送信しない |
+| インストール履歴の表示 | `AeroDriver.CLI.exe history [--limit N]` | `history` / `--limit` / `RunHistoryAsync` / `InstallHistoryService.GetHistoryAsync` | 既定は 20 件。`--limit 0` で読み込み範囲の全件。ローカル JSONL の監査証跡で、外部送信しない。ファイルが読み込み上限を超える場合は末尾(新しい側)だけを対象にする |
 | 設定の一覧・変更 | `AeroDriver.CLI.exe config` / `config --set key=value` | `config` / `--set` / `RunConfig` / `SettingsKeys` | 1件でも不正なら何も保存しない。変更可能キーは後述の5個 |
 | 非 Windows での起動防止 | CLI 起動直後に自動 | `PlatformGuard.IsSupportedPlatform` | 実行時判定は `OperatingSystem.IsWindows()` のみ。Linux/macOS では誤った「0件検出」を出さず終了コード1 |
 
@@ -95,8 +95,10 @@ CLI 終了コードは `ExitSuccess=0`（成功）、`ExitFailure=1`（実行失
 | LOLDrivers ブロックリスト応答上限 | 64 MiB | `MaxBlocklistBytes` | 申告サイズと実バイト数の両方を検査 |
 | ブロックリストのキャッシュ TTL | 7 日 | `_cacheLifetime` | キャッシュは `%LOCALAPPDATA%\AeroDriver\loldrivers.json` |
 | ブロックリスト空集合の再試行間隔 | 15 分 | `FailOpenRetryInterval` | 取得失敗・キャッシュなしのフェイルオープン時 |
-| インストール履歴ファイル上限 | 5 MiB | `MaxFileSizeBytes` | 超過時は古い半分を捨て、新しい半分を残す |
-| CLI 履歴表示の既定件数 | 20 件 | `--limit` の既定値 | `0` で全件 |
+| インストール履歴ファイルの書き込み上限 | 5 MiB | `MaxFileSizeBytes` | 超過時は末尾 2.5 MiB に収まる新しい行だけを残す |
+| インストール履歴ファイルの読み込み上限 | 8 MiB | `MaxHistoryReadBytes` | 超過時は末尾 8 MiB の完全な行だけを読む。通常の自己書き込みファイルをカバーしつつメモリを制限 |
+| CLI 履歴表示の既定件数 | 20 件 | `--limit` の既定値 | `0` で読み込み範囲の全件 |
+| 設定ファイルの読み込み上限 | 64 KiB | `MaxSettingsFileBytes` | 超過時は既定値へフォールバック。現在アプリが書く JSON は約190〜216バイト |
 | バックアップ保持世代数の既定 | 3 世代 | `SettingsData.Default.MaxBackupGenerations` | 最小1。CLI キーは `backup-generations` |
 | 同一秒バックアップ衝突の連番 | `_002` から `_999` | `CreateUniqueBackupDirectory` | すべて埋まっていたら IOException |
 | カスタムインストール対応形式 | `.inf` `.exe` `.msi` `.cab` | `DriverPatterns` / `InstallFromFileAsync` | `.exe`/`.msi` は Authenticode 必須。`.cab` は展開後に中身を照合 |
