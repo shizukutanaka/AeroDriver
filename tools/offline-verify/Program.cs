@@ -459,6 +459,87 @@ Console.WriteLine("== InstallHistoryService の切り詰め(上限5MiB。安全�
     }
 }
 
+Console.WriteLine("== InstallHistoryService/SettingsService の上限つき読み込み ==");
+{
+    // 「自前データだから小さい」は書き込み側だけを見ると正しいが、
+    // 実際のファイルは利用者プロファイル配下で外部から差し込める。
+    // さらに履歴の項目には WMI/更新元由来の長さ未検証文字列が入る。
+    // 巨大ファイルを全行読みしないことを実行時に確かめる
+    var hist = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"bounded_hist_{Guid.NewGuid():N}.jsonl");
+    var cfg = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"bounded_settings_{Guid.NewGuid():N}.json");
+    try
+    {
+        var svc = new AeroDriver.Core.Services.InstallHistoryService(
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<AeroDriver.Core.Services.InstallHistoryService>.Instance, hist);
+        var sb = new System.Text.StringBuilder();
+        var written = 0;
+        while (sb.Length < AeroDriver.Core.Services.InstallHistoryService.MaxHistoryReadBytes + 4096)
+        {
+            sb.Append(System.Text.Json.JsonSerializer.Serialize(new InstallHistoryEntry
+            {
+                TimestampUtc = DateTime.UtcNow,
+                DeviceName = $"tail-{written:D8}",
+                ToVersion = "1.0", Success = true, Result = "Success",
+            })).Append('\n');
+            written++;
+        }
+        await System.IO.File.WriteAllTextAsync(hist, sb.ToString());
+        var entries = await svc.GetHistoryAsync();
+        Check("履歴: 巨大ファイルでは末尾だけを読む", entries.Count > 0 && entries.Count < written,
+            $"{written} -> {entries.Count}");
+        Check("履歴: 最新行は残る", entries[0].DeviceName == $"tail-{written - 1:D8}",
+            entries[0].DeviceName ?? "(null)");
+        Check("履歴: 先頭の古い行は落ちる", entries.All(e => e.DeviceName != "tail-00000000"));
+
+        // 一行だけで読み込み上限を超える異常行があっても、その後ろの正常な最新行は復元する
+        var huge = new string('x', (int)AeroDriver.Core.Services.InstallHistoryService.MaxHistoryReadBytes + 1024);
+        await System.IO.File.WriteAllTextAsync(hist, System.Text.Json.JsonSerializer.Serialize(new InstallHistoryEntry
+        {
+            TimestampUtc = DateTime.UtcNow,
+            DeviceName = huge,
+            ToVersion = "1.0", Success = true, Result = "Success",
+        }) + "\n");
+        await System.IO.File.AppendAllTextAsync(hist, System.Text.Json.JsonSerializer.Serialize(new InstallHistoryEntry
+        {
+            TimestampUtc = DateTime.UtcNow,
+            DeviceName = "SmallNewest",
+            ToVersion = "2.0", Success = true, Result = "Success",
+        }) + "\n");
+        var afterHuge = await svc.GetHistoryAsync();
+        Check("履歴: 巨大な1行を読み切らず後続の最新行を復元できる",
+            afterHuge.Count == 1 && afterHuge[0].DeviceName == "SmallNewest",
+            $"{afterHuge.Count}/{afterHuge.FirstOrDefault()?.DeviceName}");
+
+        // 設定は書き込み側では小さいが、差し込まれた巨大ファイルを読まない。
+        // 上限内の未知プロパティは前方互換のため従来どおり読める
+        var log = Microsoft.Extensions.Logging.Abstractions.NullLogger<AeroDriver.Core.Services.SettingsService>.Instance;
+        var padding = new string('x', 32 * 1024);
+        await System.IO.File.WriteAllTextAsync(cfg,
+            "{ \"AutoUpdateEnabled\": false, \"MaxBackupGenerations\": 9, \"FuturePadding\": \"" + padding + "\" }");
+        Check("設定: 上限内テストファイルが上限未満",
+            new System.IO.FileInfo(cfg).Length < AeroDriver.Core.Services.SettingsService.MaxSettingsFileBytes);
+        var below = new AeroDriver.Core.Services.SettingsService(log, cfg);
+        Check("設定: 上限内の有効な JSON は読める",
+            !below.AutoUpdateEnabled && below.MaxBackupGenerations == 9,
+            $"{below.AutoUpdateEnabled}/{below.MaxBackupGenerations}");
+
+        padding = new string('x', (int)AeroDriver.Core.Services.SettingsService.MaxSettingsFileBytes);
+        await System.IO.File.WriteAllTextAsync(cfg,
+            "{ \"AutoUpdateEnabled\": false, \"FuturePadding\": \"" + padding + "\" }");
+        Check("設定: 上限超過テストファイルが上限を超えている",
+            new System.IO.FileInfo(cfg).Length > AeroDriver.Core.Services.SettingsService.MaxSettingsFileBytes);
+        var over = new AeroDriver.Core.Services.SettingsService(log, cfg);
+        Check("設定: 上限超過は全文読まず既定値へフォールバック",
+            over.AutoUpdateEnabled && over.MaxBackupGenerations == 3,
+            $"{over.AutoUpdateEnabled}/{over.MaxBackupGenerations}");
+    }
+    finally
+    {
+        try { System.IO.File.Delete(hist); } catch { }
+        try { System.IO.File.Delete(cfg); } catch { }
+    }
+}
+
 Console.WriteLine("== SettingsService の保存がアトミックであること ==");
 {
     // File.WriteAllText は切り詰めてから書くため、途中で落ちると設定が全損する。
@@ -473,6 +554,9 @@ Console.WriteLine("== SettingsService の保存がアトミックであること
         svc.Save();
 
         Check("保存後に設定ファイルが存在する", System.IO.File.Exists(cfg));
+        Check("アプリ生成の設定ファイルは小さい(1KiB未満。上限64KiBの根拠)",
+            new System.IO.FileInfo(cfg).Length < 1024,
+            new System.IO.FileInfo(cfg).Length.ToString());
         Check("一時ファイルを残していない", !System.IO.File.Exists(cfg + ".tmp"));
 
         var body = await System.IO.File.ReadAllTextAsync(cfg);

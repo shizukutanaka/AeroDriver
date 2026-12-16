@@ -20,9 +20,10 @@ namespace AeroDriver.Core.Interfaces
 
         /// <summary>
         /// 記録を新しい順に返します。壊れた行(クラッシュで途中まで書かれた行など)は
-        /// 読み飛ばし、残りの履歴は失いません。
+        /// 読み飛ばし、残りの履歴は失いません。ファイルが読み込み上限を超えて
+        /// 異常に大きい場合は、メモリ保護のため末尾(新しい側)の範囲だけを返します。
         /// </summary>
-        /// <param name="limit">返す最大件数。0以下なら全件。</param>
+        /// <param name="limit">返す最大件数。0以下なら読み込んだ範囲の全件。</param>
         Task<IReadOnlyList<InstallHistoryEntry>> GetHistoryAsync(
             int limit = 0, CancellationToken cancellationToken = default);
     }

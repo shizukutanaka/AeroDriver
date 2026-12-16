@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
+using AeroDriver.Core.Helpers;
 using AeroDriver.Core.Interfaces;
 using AeroDriver.Core.Models;
 using Microsoft.Extensions.Logging;
@@ -34,8 +35,15 @@ namespace AeroDriver.Core.Services
         // 追記の直列化。複数のインストールが並行しても行が混ざらないようにする
         private readonly SemaphoreSlim _writeLock = new(1, 1);
 
-        /// <summary>履歴ファイルの上限。超えたら古い方を切り捨てる(無制限に肥大させない)。</summary>
-        private const long MaxFileSizeBytes = 5 * 1024 * 1024; // 5 MiB
+        /// <summary>履歴ファイルの書き込み上限。超えたら古い方を切り捨てる(無制限に肥大させない)。</summary>
+        internal const long MaxFileSizeBytes = 5 * 1024 * 1024; // 5 MiB
+
+        /// <summary>
+        /// 履歴ファイルの読み込み上限。書き込み上限より大きく取り、通常の切り詰め直後や
+        /// 直前の追記を含むファイルは全文読めるようにする。これを超える異常なファイルでは
+        /// 末尾(新しい側)だけを復元し、メモリへ無制限に展開しない。
+        /// </summary>
+        internal const long MaxHistoryReadBytes = 8 * 1024 * 1024; // 8 MiB
 
         public InstallHistoryService(ILogger<InstallHistoryService> logger)
             : this(logger, Path.Combine(
@@ -91,7 +99,17 @@ namespace AeroDriver.Core.Services
 
             try
             {
-                foreach (var line in await File.ReadAllLinesAsync(_historyFile, cancellationToken).ConfigureAwait(false))
+                var fileLength = new FileInfo(_historyFile).Length;
+                if (fileLength > MaxHistoryReadBytes)
+                {
+                    _logger.LogWarning(
+                        "インストール履歴が読み込み上限 {MaxBytes} バイトを超えています。末尾の新しい範囲だけを読み込みます: {Path}",
+                        MaxHistoryReadBytes, _historyFile);
+                }
+
+                var lines = await BoundedFileReader.ReadUtf8TailLinesBoundedAsync(
+                    _historyFile, MaxHistoryReadBytes, cancellationToken).ConfigureAwait(false);
+                foreach (var line in lines)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     if (string.IsNullOrWhiteSpace(line)) continue;
@@ -127,7 +145,10 @@ namespace AeroDriver.Core.Services
         }
 
         /// <summary>
-        /// 上限を超えたら後半(新しい方)だけを残して書き直す。
+        /// 上限を超えたら末尾側(新しい方)だけを残して書き直す。
+        /// ここでも全行読みはしない。履歴は利用者のプロファイル配下で差し込めるうえ、
+        /// 記録項目には WMI/更新元由来の長さ未検証文字列が入るため、「自前データだから小さい」
+        /// という前提だけに依存すると切り詰めそのものがメモリを無制限に使いうる。
         /// 切り詰めは追記より危険な操作なので、通常運用ではほぼ発生しないサイズに上限を置いている。
         /// </summary>
         private async Task TrimIfTooLargeAsync(CancellationToken ct)
@@ -135,10 +156,13 @@ namespace AeroDriver.Core.Services
             try
             {
                 if (!File.Exists(_historyFile)) return;
-                if (new FileInfo(_historyFile).Length < MaxFileSizeBytes) return;
+                if (new FileInfo(_historyFile).Length <= MaxFileSizeBytes) return;
 
-                var lines = await File.ReadAllLinesAsync(_historyFile, ct).ConfigureAwait(false);
-                var keep = lines.Skip(lines.Length / 2).ToArray(); // 新しい半分を残す
+                // 末尾 MaxFileSizeBytes/2 バイトに収まる完全な行だけを残す。
+                // バイト基準なので、件数が少ない巨大行だけでファイルが膨らんだ場合でも
+                // 切り詰め時の読み込みメモリは上限内に収まる
+                var keep = await BoundedFileReader.ReadUtf8TailLinesBoundedAsync(
+                    _historyFile, MaxFileSizeBytes / 2, ct).ConfigureAwait(false);
 
                 // 一時ファイルに書いてから置換する(書き込み途中の電源断で履歴を全損させない)
                 // 一時ファイル名はプロセスごとに一意にする(固定名だと複数プロセスが衝突する)
@@ -154,8 +178,8 @@ namespace AeroDriver.Core.Services
                 }
 
                 _logger.LogInformation(
-                    "インストール履歴が上限に達したため古い {Count} 件を削除しました",
-                    lines.Length - keep.Length);
+                    "インストール履歴が上限に達したため古い部分を削除しました(残り {Count} 行)",
+                    keep.Count);
             }
             catch (OperationCanceledException)
             {

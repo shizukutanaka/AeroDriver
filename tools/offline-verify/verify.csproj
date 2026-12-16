@@ -21,6 +21,7 @@
     <Compile Include="../../src/AeroDriver.Core/Helpers/DriverInventoryComparer.cs" />
     <Compile Include="../../src/AeroDriver.Core/Helpers/DownloadHashHelper.cs" />
     <Compile Include="../../src/AeroDriver.Core/Helpers/WqlSanitizer.cs" />
+    <Compile Include="../../src/AeroDriver.Core/Helpers/BoundedFileReader.cs" />
     <Compile Include="../../src/AeroDriver.Core/Models/DriverInstallResult.cs" />
     <Compile Include="../../src/AeroDriver.Core/Models/DriverInfo.cs" />
     <Compile Include="../../src/AeroDriver.Core/Models/InstallHistoryEntry.cs" />
