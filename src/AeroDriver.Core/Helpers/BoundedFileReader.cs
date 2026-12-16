@@ -100,6 +100,36 @@ namespace AeroDriver.Core.Helpers
             return lines;
         }
 
+        /// <summary>
+        /// UTF-8 テキストを <paramref name="maxBytes"/> バイトまで非同期で読む。
+        /// 上限を超えた場合は null を返す。UTF-8 BOM は <see cref="File.ReadAllText(string)"/> と同様に除去する。
+        /// </summary>
+        public static async Task<string?> ReadUtf8BoundedAsync(
+            string path, long maxBytes, CancellationToken cancellationToken)
+        {
+            if (maxBytes <= 0) throw new ArgumentOutOfRangeException(nameof(maxBytes));
+            if (maxBytes >= int.MaxValue - 1) throw new ArgumentOutOfRangeException(nameof(maxBytes));
+
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete,
+                bufferSize: 81920, useAsync: true);
+            var buffer = new byte[(int)maxBytes + 1];
+            var offset = 0;
+
+            while (true)
+            {
+                var read = await stream.ReadAsync(
+                    buffer.AsMemory(offset, buffer.Length - offset), cancellationToken)
+                    .ConfigureAwait(false);
+                if (read == 0) break;
+                offset += read;
+                // maxBytes + 1 バイト目まで読めた = 上限超過。これ以上展開しない
+                if (offset == buffer.Length) return null;
+            }
+
+            var start = HasUtf8Bom(buffer, offset) ? 3 : 0;
+            return Encoding.UTF8.GetString(buffer, start, offset - start);
+        }
+
         private static bool HasUtf8Bom(byte[] buffer, int length) =>
             length >= 3 && buffer[0] == 0xEF && buffer[1] == 0xBB && buffer[2] == 0xBF;
     }

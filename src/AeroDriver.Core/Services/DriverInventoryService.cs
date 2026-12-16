@@ -16,6 +16,8 @@ namespace AeroDriver.Core.Services
     /// </summary>
     public sealed partial class DriverInventoryService
     {
+        internal const long MaxBaselineFileBytes = 16 * 1024 * 1024;
+
         private readonly PnpUtilDriverSource _pnpUtilDriverSource;
 
         public DriverInventoryService(PnpUtilDriverSource pnpUtilDriverSource)
@@ -66,7 +68,7 @@ namespace AeroDriver.Core.Services
             }
         }
 
-        /// <summary>基準ファイルを読む。未作成なら null、壊れている/未知 schema なら例外。</summary>
+        /// <summary>基準ファイルを読む。未作成なら null、壊れている/未知 schema/上限超過なら例外。</summary>
         public async Task<DriverInventorySnapshot?> LoadSnapshotAsync(
             string path, CancellationToken cancellationToken = default)
         {
@@ -75,7 +77,11 @@ namespace AeroDriver.Core.Services
             var fullPath = Path.GetFullPath(path);
             if (!File.Exists(fullPath)) return null;
 
-            var json = await File.ReadAllTextAsync(fullPath, cancellationToken).ConfigureAwait(false);
+            var json = await BoundedFileReader.ReadUtf8BoundedAsync(
+                fullPath, MaxBaselineFileBytes, cancellationToken).ConfigureAwait(false);
+            if (json == null)
+                throw new InvalidDataException("基準スナップショットが大きすぎます");
+
             DriverInventorySnapshot? snapshot;
             try
             {
@@ -96,3 +102,4 @@ namespace AeroDriver.Core.Services
         private sealed partial class InventoryJsonContext : JsonSerializerContext { }
     }
 }
+
