@@ -132,6 +132,38 @@ public class DriverInventoryTests
     }
 
     [Fact]
+    public async Task LoadSnapshot_LargerThanLimit_ThrowsInvalidDataException()
+    {
+        var service = new DriverInventoryService(
+            new PnpUtilDriverSource(NullLogger<PnpUtilDriverSource>.Instance));
+        var path = Path.Combine(Path.GetTempPath(), $"aerodriver_inv_{Guid.NewGuid():N}", "baseline.json");
+        var snapshot = new DriverInventorySnapshot
+        {
+            SchemaVersion = 1,
+            CapturedAtUtc = new DateTime(2026, 12, 15, 1, 2, 3, DateTimeKind.Utc),
+            Packages = { Entry("oem0.inf", "1.2.3.4") },
+        };
+
+        await service.SaveSnapshotAsync(snapshot, path);
+        using (var stream = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.None))
+        {
+            var padding = new byte[81920];
+            Array.Fill(padding, (byte)' ');
+            var remaining = DriverInventoryService.MaxBaselineFileBytes + 1 - stream.Length;
+            while (remaining > 0)
+            {
+                var chunk = (int)Math.Min(padding.Length, remaining);
+                stream.Write(padding, 0, chunk);
+                remaining -= chunk;
+            }
+        }
+
+        Func<Task> act = () => service.LoadSnapshotAsync(path);
+
+        await act.Should().ThrowAsync<InvalidDataException>();
+    }
+
+    [Fact]
     public async Task SaveSnapshot_DoesNotLeaveTemporaryFile()
     {
         var service = new DriverInventoryService(
