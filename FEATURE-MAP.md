@@ -98,7 +98,7 @@ CLI 終了コードは `ExitSuccess=0`（成功）、`ExitFailure=1`（実行失
 | インストール履歴ファイルの書き込み上限 | 5 MiB | `MaxFileSizeBytes` | 超過時は末尾 2.5 MiB に収まる新しい行だけを残す |
 | インストール履歴ファイルの読み込み上限 | 8 MiB | `MaxHistoryReadBytes` | 超過時は末尾 8 MiB の完全な行だけを読む。通常の自己書き込みファイルをカバーしつつメモリを制限 |
 | CLI 履歴表示の既定件数 | 20 件 | `--limit` の既定値 | `0` で読み込み範囲の全件 |
-| 設定ファイルの読み込み上限 | 64 KiB | `MaxSettingsFileBytes` | 超過時は既定値へフォールバック。現在アプリが書く JSON は約190〜208バイト |
+| 設定ファイルの読み込み上限 | 64 KiB | `MaxSettingsFileBytes` | 超過時は既定値へフォールバック。現在アプリが書く JSON は約190〜216バイト |
 | バックアップ保持世代数の既定 | 3 世代 | `SettingsData.Default.MaxBackupGenerations` | 最小1。CLI キーは `backup-generations` |
 | 同一秒バックアップ衝突の連番 | `_002` から `_999` | `CreateUniqueBackupDirectory` | すべて埋まっていたら IOException |
 | カスタムインストール対応形式 | `.inf` `.exe` `.msi` `.cab` | `DriverPatterns` / `InstallFromFileAsync` | `.exe`/`.msi` は Authenticode 必須。`.cab` は展開後に中身を照合 |

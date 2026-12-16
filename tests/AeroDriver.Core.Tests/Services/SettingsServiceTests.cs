@@ -102,7 +102,7 @@ public class SettingsServiceTests : IAsyncLifetime
     public void Save_AppGeneratedFile_StaysFarBelowReadLimit()
     {
         // 設定ファイルは固定スキーマの小さな JSON である、という前提をテストで固定する。
-        // 実測では現在の書き込み側が生成する最大でも約208バイト(2026-12-16時点)
+        // 実測では現在の書き込み側が生成する最大でも Linux で約208バイト、Windows の CRLF では約216バイト(2026-12-16時点)
         _sut.AutoUpdateEnabled = false;
         _sut.IncludeBetaDrivers = false;
         _sut.BackupEnabled = false;

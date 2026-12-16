@@ -25,7 +25,7 @@ namespace AeroDriver.Core.Services
         private SettingsData _data;
 
         /// <summary>
-        /// 設定ファイルの読み込み上限。現在アプリが書く JSON は最大でも約208バイトで、
+        /// 設定ファイルの読み込み上限。現在アプリが書く JSON は Windows の CRLF でも約216バイトで、
         /// 64 KiB は将来の項目追加に対する十分な余裕。利用者プロファイル配下のファイルを
         /// 昇格プロセスが読むため、「自アプリだけが書く小さなファイル」という前提だけには依存しない。
         /// </summary>
