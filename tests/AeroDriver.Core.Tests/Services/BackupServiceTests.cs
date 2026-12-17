@@ -144,6 +144,47 @@ public class BackupServiceTests : IDisposable
         result.Should().BeFalse();
     }
 
+    [Fact]
+    public async Task RestoreDriverAsync_BackupInfoWithinLimit_LogsBackupInfoAsBefore()
+    {
+        var driver = MakeDriver();
+        await _sut.BackupDriverAsync(driver);
+        var logger = new RecordingLogger<BackupService>();
+        var sut = new TestableBackupService(logger, _settings, _tempRoot);
+
+        var result = await sut.RestoreDriverAsync(driver);
+
+        result.Should().BeFalse();
+        logger.Entries.Should().Contain(e =>
+            e.Item1 == LogLevel.Information &&
+            e.Item2.Contains("バックアップから復元中") && e.Item2.Contains("Test Device"));
+    }
+
+    [Fact]
+    public async Task RestoreDriverAsync_BackupInfoOverLimit_WarnsAndContinuesRestoreWithoutInfo()
+    {
+        var driver = MakeDriver();
+        var logger = new RecordingLogger<BackupService>();
+        var sut = await CreateBackupWithFilesAsync(
+            driver, blocklistMatches: false, injectBlocklist: false, logger: logger);
+
+        var deviceDir = Directory.GetDirectories(_tempRoot).Single();
+        var backupDir = Directory.GetDirectories(deviceDir, "backup_*").Single();
+        var infoFile = Path.Combine(backupDir, "backup_info.json");
+        using (var stream = new FileStream(infoFile, FileMode.Create, FileAccess.Write, FileShare.None))
+            stream.SetLength(BackupService.MaxBackupInfoFileBytes + 1);
+
+        var result = await sut.RestoreDriverAsync(driver);
+
+        result.Should().BeFalse();
+        logger.Entries.Should().Contain(e =>
+            e.Item1 == LogLevel.Warning &&
+            e.Item2.Contains("backup_info.json") && e.Item2.Contains("診断情報の表示を省略"));
+        logger.Messages.Should().NotContain(m => m.Contains("バックアップから復元中"));
+        logger.Messages.Should().Contain(m =>
+            m.Contains("ドライバー復元失敗") || m.Contains("ドライバー復元中にエラーが発生しました"));
+    }
+
     // --- ArgumentNullException ガード ---
 
     [Fact]
@@ -286,6 +327,7 @@ public class BackupServiceTests : IDisposable
     private sealed class RecordingLogger<T> : ILogger<T>
     {
         public List<string> Messages { get; } = new();
+        public List<(LogLevel Level, string Message)> Entries { get; } = new();
 
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
         public bool IsEnabled(LogLevel logLevel) => true;
@@ -293,7 +335,11 @@ public class BackupServiceTests : IDisposable
         public void Log<TState>(
             LogLevel logLevel, EventId eventId, TState state, Exception? exception,
             Func<TState, Exception?, string> formatter)
-            => Messages.Add(formatter(state, exception));
+        {
+            var message = formatter(state, exception);
+            Messages.Add(message);
+            Entries.Add((logLevel, message));
+        }
     }
 
     private sealed class TestableVulnerableDriverBlocklist : VulnerableDriverBlocklist
