@@ -34,6 +34,8 @@ namespace AeroDriver.Core.Services
         /// </summary>
         internal const int MaxPnpUtilErrorChars = 64 * 1024;
 
+        internal const long MaxBackupInfoFileBytes = 16 * 1024 * 1024;
+
         private readonly ILogger<BackupService> _logger;
         private readonly ISettingsService _settings;
         private readonly string _backupRoot;
@@ -230,11 +232,9 @@ namespace AeroDriver.Core.Services
                 }
 
                 var infoFile = Path.Combine(backupDir, "backup_info.json");
-                if (File.Exists(infoFile))
-                {
-                    var info = await File.ReadAllTextAsync(infoFile).ConfigureAwait(false);
+                var info = await ReadBackupInfoForDiagnosticsAsync(infoFile).ConfigureAwait(false);
+                if (info != null)
                     _logger.LogInformation("バックアップから復元中: {Info}", info);
-                }
 
                 var filesDir = Path.Combine(backupDir, "files");
                 if (!Directory.Exists(filesDir))
@@ -283,6 +283,42 @@ namespace AeroDriver.Core.Services
             {
                 _logger.LogError(ex, "ドライバー復元中にエラーが発生しました: {DeviceID}", driver.DeviceID);
                 return false;
+            }
+        }
+
+        private async Task<string?> ReadBackupInfoForDiagnosticsAsync(string infoFile)
+        {
+            try
+            {
+                var info = await BoundedFileReader.ReadUtf8BoundedAsync(
+                    infoFile, MaxBackupInfoFileBytes, CancellationToken.None).ConfigureAwait(false);
+                if (info == null)
+                {
+                    _logger.LogWarning(
+                        "backup_info.json が上限 {MaxBytes} バイトを超えているため、診断情報の表示を省略します: {InfoFile}",
+                        MaxBackupInfoFileBytes, infoFile);
+                }
+                return info;
+            }
+            catch (FileNotFoundException)
+            {
+                return null;
+            }
+            catch (DirectoryNotFoundException)
+            {
+                return null;
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(
+                    ex,
+                    "backup_info.json を読み取れないため、診断情報の表示を省略します: {InfoFile}",
+                    infoFile);
+                return null;
             }
         }
 

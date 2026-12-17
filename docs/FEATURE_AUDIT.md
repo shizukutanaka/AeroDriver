@@ -58,6 +58,9 @@
 - `pnputil /export-driver`で実際のドライバーファイル一式(INF+SYS+関連ファイル)をコピー
 - `pnputil /add-driver /install`で実際に再インストールして復元
 - `ISettingsService.MaxBackupGenerations`(既定3)に基づく自動ローテーション
+- 復元時の `backup_info.json` 読み込みは診断ログ専用で、`BoundedFileReader` により
+  16 MiB 上限。上限超過・読み取り不能でも復元処理は止めず、警告して情報表示だけを省略する
+  (上限内では従来どおり内容をログへ出す。両系統を `BackupServiceTests` で検証)
 
 ### セキュリティ多層防御
 - `src/AeroDriver.Core/Helpers/ElevationGuard.cs`: 管理者権限チェック(非Windowsではバイパス)
