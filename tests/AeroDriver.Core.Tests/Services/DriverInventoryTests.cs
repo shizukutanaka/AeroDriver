@@ -164,6 +164,74 @@ public class DriverInventoryTests
     }
 
     [Fact]
+    public async Task LoadSnapshot_NullPackages_ThrowsInvalidDataException()
+    {
+        var service = new DriverInventoryService(
+            new PnpUtilDriverSource(NullLogger<PnpUtilDriverSource>.Instance));
+        var path = Path.Combine(Path.GetTempPath(), $"aerodriver_inv_{Guid.NewGuid():N}", "baseline.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        await File.WriteAllTextAsync(path, """
+            {"SchemaVersion":1,"CapturedAtUtc":"2026-12-15T01:02:03Z","Packages":null}
+            """);
+
+        InvalidDataException? exception = null;
+        try
+        {
+            await service.LoadSnapshotAsync(path);
+        }
+        catch (InvalidDataException ex)
+        {
+            exception = ex;
+        }
+
+        exception.Should().NotBeNull();
+        exception!.Message.Should().Contain("Packages");
+    }
+
+    [Fact]
+    public async Task LoadSnapshot_NullPackageEntries_AreRemovedBeforeCompare()
+    {
+        var service = new DriverInventoryService(
+            new PnpUtilDriverSource(NullLogger<PnpUtilDriverSource>.Instance));
+        var path = Path.Combine(Path.GetTempPath(), $"aerodriver_inv_{Guid.NewGuid():N}", "baseline.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        await File.WriteAllTextAsync(path, """
+            {"SchemaVersion":1,"CapturedAtUtc":"2026-12-15T01:02:03Z","Packages":[null,{"InfName":"oem0.inf","DriverProviderName":"Contoso","DeviceClass":"Network adapters","DriverVersion":"1.2.3.4","DriverDate":"2026-01-02T00:00:00Z","IsWHQLCertified":true}]}
+            """);
+
+        var loaded = await service.LoadSnapshotAsync(path);
+
+        loaded.Should().NotBeNull();
+        loaded!.Packages.Should().HaveCount(1);
+        loaded.Packages[0].InfName.Should().Be("oem0.inf");
+        Action compare = () => DriverInventoryComparer.Compare(loaded, loaded);
+        compare.Should().NotThrow();
+        DriverInventoryComparer.Compare(loaded, loaded).HasChanges.Should().BeFalse();
+    }
+
+    [Fact]
+    public void Compare_NullPackagesAndNullEntries_AreEmptyOrSkipped()
+    {
+        var nullPackages = new DriverInventorySnapshot { Packages = null! };
+        var mixed = new DriverInventorySnapshot
+        {
+            Packages = { null!, Entry("oem0.inf") },
+        };
+
+        Action act = () => DriverInventoryComparer.Compare(mixed, nullPackages);
+        act.Should().NotThrow();
+        var diff = DriverInventoryComparer.Compare(mixed, nullPackages);
+        diff.Added.Should().HaveCount(1);
+        diff.Added[0].InfName.Should().Be("oem0.inf");
+        diff.Removed.Should().BeEmpty();
+        diff.Changed.Should().BeEmpty();
+
+        Action reverseAct = () => DriverInventoryComparer.Compare(nullPackages, nullPackages);
+        reverseAct.Should().NotThrow();
+        DriverInventoryComparer.Compare(nullPackages, nullPackages).HasChanges.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task SaveSnapshot_DoesNotLeaveTemporaryFile()
     {
         var service = new DriverInventoryService(

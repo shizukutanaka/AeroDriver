@@ -47,12 +47,13 @@ namespace AeroDriver.Core.Helpers
         }
 
         private static IReadOnlyDictionary<string, DriverInventoryEntry> Index(
-            IEnumerable<DriverInventoryEntry> packages)
+            IEnumerable<DriverInventoryEntry>? packages)
         {
             var result = new Dictionary<string, DriverInventoryEntry>(StringComparer.OrdinalIgnoreCase);
+            if (packages == null) return result;
             foreach (var package in packages)
             {
-                if (string.IsNullOrWhiteSpace(package.InfName)) continue;
+                if (package == null || string.IsNullOrWhiteSpace(package.InfName)) continue;
                 // スナップショット生成時点で一意化しているが、手編集された外部 JSON も
                 // 読み得るため、ここでも決定的に最初の1件を優先する
                 if (!result.ContainsKey(package.InfName))

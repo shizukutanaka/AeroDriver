@@ -94,6 +94,9 @@ namespace AeroDriver.Core.Services
 
             if (snapshot == null || snapshot.SchemaVersion != 1)
                 throw new InvalidDataException("未対応の基準スナップショット形式です");
+            if (snapshot.Packages == null)
+                throw new InvalidDataException("基準スナップショットに Packages 一覧がありません");
+            snapshot.Packages.RemoveAll(static package => package == null);
             return snapshot;
         }
 
