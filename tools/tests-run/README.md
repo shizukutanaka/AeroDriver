@@ -2,7 +2,7 @@
 
 ## これは何か
 
-`tests/AeroDriver.Core.Tests` の **187 ケースを実際に実行する**ハーネス。
+`tests/AeroDriver.Core.Tests` の **271 ケースを実際に実行する**ハーネス。
 
 ```bash
 cd tools/tests-run

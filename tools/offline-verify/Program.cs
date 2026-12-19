@@ -705,6 +705,42 @@ Console.WriteLine("== DriverInventoryComparer (baseline diff by published INF na
     Check("duplicate INF name ignored deterministically", normalized.Packages[0].DriverVersion == "1");
 }
 
+Console.WriteLine("== DriverInventoryService baseline shape guard ==");
+{
+    var inventory = new AeroDriver.Core.Services.DriverInventoryService(
+        new AeroDriver.Core.Services.PnpUtilDriverSource(
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<AeroDriver.Core.Services.PnpUtilDriverSource>.Instance));
+
+    async Task<DriverInventorySnapshot?> LoadJson(string json)
+    {
+        var path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"invshape_{Guid.NewGuid():N}.json");
+        await File.WriteAllTextAsync(path, json);
+        try { return await inventory.LoadSnapshotAsync(path); }
+        finally { try { File.Delete(path); } catch { } }
+    }
+    async Task<InvalidDataException?> LoadError(string json)
+    {
+        try { await LoadJson(json); return null; }
+        catch (InvalidDataException ex) { return ex; }
+    }
+
+    var normal = await LoadJson("""{"SchemaVersion":1,"CapturedAtUtc":"2026-12-15T01:02:03Z","Packages":[{"InfName":"oem0.inf","DriverProviderName":"Contoso","DeviceClass":"Network adapters","DriverVersion":"1.2.3.4","DriverDate":"2026-01-02T00:00:00Z","IsWHQLCertified":true}]}""");
+    Check("normal package data still loads", normal?.Packages.Count == 1 && normal.Packages[0].InfName == "oem0.inf");
+    var empty = await LoadJson("""{"SchemaVersion":1,"CapturedAtUtc":"2026-12-15T01:02:03Z","Packages":[]}""");
+    Check("explicit empty Packages remains valid", empty?.Packages.Count == 0);
+
+    var missing = await LoadError("""{"SchemaVersion":1,"CapturedAtUtc":"2026-12-15T01:02:03Z"}""");
+    Check("missing Packages is rejected", missing?.Message.Contains("Packages") == true, missing?.Message ?? "no exception");
+    var wrongShape = await LoadError("""{"SchemaVersion":1,"CapturedAtUtc":"2026-12-15T01:02:03Z","Packages":{}}""");
+    Check("non-array Packages is rejected", wrongShape?.Message.Contains("配列") == true, wrongShape?.Message ?? "no exception");
+    var missingInf = await LoadError("""{"SchemaVersion":1,"CapturedAtUtc":"2026-12-15T01:02:03Z","Packages":[{}]}""");
+    Check("entry without InfName is rejected with index",
+        missingInf?.Message.Contains("Packages[0]") == true && missingInf.Message.Contains("InfName"),
+        missingInf?.Message ?? "no exception");
+    var nullMixed = await LoadJson("""{"SchemaVersion":1,"CapturedAtUtc":"2026-12-15T01:02:03Z","Packages":[null,{"InfName":"oem0.inf"}]}""");
+    Check("null entry removal still isolates valid entries", nullMixed?.Packages.Count == 1 && nullMixed.Packages[0].InfName == "oem0.inf");
+}
+
 Console.WriteLine("== DownloadHashHelper (fail-closed digest verification) ==");
 {
     const string sha1 = "e19f60808bdcbfbd3c3df6be3e71ffc52e43261e";

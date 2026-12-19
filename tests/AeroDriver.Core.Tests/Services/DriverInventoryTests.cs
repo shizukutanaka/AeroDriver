@@ -189,6 +189,142 @@ public class DriverInventoryTests
     }
 
     [Fact]
+    public async Task LoadSnapshot_MissingPackages_ThrowsInvalidDataException()
+    {
+        var service = new DriverInventoryService(
+            new PnpUtilDriverSource(NullLogger<PnpUtilDriverSource>.Instance));
+        var path = Path.Combine(Path.GetTempPath(), $"aerodriver_inv_{Guid.NewGuid():N}", "baseline.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        await File.WriteAllTextAsync(path, """
+            {"SchemaVersion":1,"CapturedAtUtc":"2026-12-15T01:02:03Z"}
+            """);
+
+        InvalidDataException? exception = null;
+        try
+        {
+            await service.LoadSnapshotAsync(path);
+        }
+        catch (InvalidDataException ex)
+        {
+            exception = ex;
+        }
+
+        exception.Should().NotBeNull();
+        exception!.Message.Should().Contain("Packages");
+    }
+
+    [Fact]
+    public async Task LoadSnapshot_EmptyPackages_IsValidSnapshot()
+    {
+        var service = new DriverInventoryService(
+            new PnpUtilDriverSource(NullLogger<PnpUtilDriverSource>.Instance));
+        var path = Path.Combine(Path.GetTempPath(), $"aerodriver_inv_{Guid.NewGuid():N}", "baseline.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        await File.WriteAllTextAsync(path, """
+            {"SchemaVersion":1,"CapturedAtUtc":"2026-12-15T01:02:03Z","Packages":[]}
+            """);
+
+        var loaded = await service.LoadSnapshotAsync(path);
+
+        loaded.Should().NotBeNull();
+        loaded!.Packages.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task LoadSnapshot_PackagesWrongShape_ThrowsInvalidDataException()
+    {
+        var service = new DriverInventoryService(
+            new PnpUtilDriverSource(NullLogger<PnpUtilDriverSource>.Instance));
+        var wrongShapes = new[] { "{}", "123", "\"oem0.inf\"" };
+
+        foreach (var wrongShape in wrongShapes)
+        {
+            var path = Path.Combine(Path.GetTempPath(), $"aerodriver_inv_{Guid.NewGuid():N}", "baseline.json");
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            await File.WriteAllTextAsync(path, $$"""
+                {"SchemaVersion":1,"CapturedAtUtc":"2026-12-15T01:02:03Z","Packages":{{wrongShape}}}
+                """);
+
+            InvalidDataException? exception = null;
+            try
+            {
+                await service.LoadSnapshotAsync(path);
+            }
+            catch (InvalidDataException ex)
+            {
+                exception = ex;
+            }
+
+            exception.Should().NotBeNull();
+            exception!.Message.Should().Contain("Packages");
+            exception.Message.Should().Contain("配列");
+        }
+    }
+
+    [Fact]
+    public async Task LoadSnapshot_NonObjectPackageEntry_ThrowsInvalidDataExceptionWithIndex()
+    {
+        var service = new DriverInventoryService(
+            new PnpUtilDriverSource(NullLogger<PnpUtilDriverSource>.Instance));
+        var path = Path.Combine(Path.GetTempPath(), $"aerodriver_inv_{Guid.NewGuid():N}", "baseline.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        await File.WriteAllTextAsync(path, """
+            {"SchemaVersion":1,"CapturedAtUtc":"2026-12-15T01:02:03Z","Packages":[123]}
+            """);
+
+        InvalidDataException? exception = null;
+        try
+        {
+            await service.LoadSnapshotAsync(path);
+        }
+        catch (InvalidDataException ex)
+        {
+            exception = ex;
+        }
+
+        exception.Should().NotBeNull();
+        exception!.Message.Should().Contain("Packages[0]");
+        exception.Message.Should().Contain("オブジェクト");
+    }
+
+    [Fact]
+    public async Task LoadSnapshot_PackageEntryWithoutUsableInfName_ThrowsInvalidDataExceptionWithIndex()
+    {
+        var service = new DriverInventoryService(
+            new PnpUtilDriverSource(NullLogger<PnpUtilDriverSource>.Instance));
+        var malformedEntries = new[]
+        {
+            "{}",
+            """{"InfName":null}""",
+            """{"InfName":"   "}""",
+            """{"InfName":123}""",
+        };
+
+        foreach (var malformedEntry in malformedEntries)
+        {
+            var path = Path.Combine(Path.GetTempPath(), $"aerodriver_inv_{Guid.NewGuid():N}", "baseline.json");
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            await File.WriteAllTextAsync(path, $$"""
+                {"SchemaVersion":1,"CapturedAtUtc":"2026-12-15T01:02:03Z","Packages":[{{malformedEntry}},{"InfName":"oem0.inf"}]}
+                """);
+
+            InvalidDataException? exception = null;
+            try
+            {
+                await service.LoadSnapshotAsync(path);
+            }
+            catch (InvalidDataException ex)
+            {
+                exception = ex;
+            }
+
+            exception.Should().NotBeNull();
+            exception!.Message.Should().Contain("Packages[0]");
+            exception.Message.Should().Contain("InfName");
+        }
+    }
+
+    [Fact]
     public async Task LoadSnapshot_NullPackageEntries_AreRemovedBeforeCompare()
     {
         var service = new DriverInventoryService(

@@ -41,6 +41,7 @@
     <Compile Include="../../src/AeroDriver.Core/Interfaces/IDriverUpdateSource.cs" />
     <Compile Include="../../src/AeroDriver.Core/Interfaces/IBackupService.cs" />
     <Compile Include="../../src/AeroDriver.Core/Services/PnpUtilDriverSource.cs" />
+    <Compile Include="../../src/AeroDriver.Core/Services/DriverInventoryService.cs" />
     <Compile Include="../../src/AeroDriver.Core/Services/ResumableFileDownloader.cs" />
     <Compile Include="../../src/AeroDriver.Core/Services/WindowsUpdateAgentSource.cs" />
     <Compile Include="../../src/AeroDriver.Core/Services/BackupService.cs" />
