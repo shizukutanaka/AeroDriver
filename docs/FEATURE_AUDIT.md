@@ -27,7 +27,10 @@
 - `history [--limit N]`: インストール履歴(監査証跡)を新しい順に表示
 - `inventory [--baseline <path>] [--update-baseline]`: pnputil XML 出力から
   ドライバーパッケージ棚卸しを取得し、基準スナップショットと差分比較する。
-  初回は基準を作成し、差分に無い項目を「存在しない証拠」とは扱わない旨を表示する
+  初回は基準を作成し、差分に無い項目を「存在しない証拠」とは扱わない旨を表示する。
+  基準スナップショット読込時は `Packages` の存在・配列形状・各要素のオブジェクト形状と
+  使用可能な `InfName` を検査し、壊れた要素は index 付きの `InvalidDataException` で
+  表面化する。明示的な空配列は有効で、null 要素だけは識別情報を持たないため従来どおり除去する
 - `details --device-id <id>`: 個別マッピング済みフィールド+生のWMIプロパティ全件を表示
 
 ### ドライバー検出・更新 (`src/AeroDriver.Core/Services/DriverService.cs`)
