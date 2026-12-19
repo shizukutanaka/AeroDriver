@@ -85,7 +85,10 @@ namespace AeroDriver.Core.Services
             DriverInventorySnapshot? snapshot;
             try
             {
-                snapshot = JsonSerializer.Deserialize(json, InventoryJsonContext.Default.DriverInventorySnapshot);
+                using var document = JsonDocument.Parse(json);
+                ValidatePackagesShape(document.RootElement);
+                snapshot = JsonSerializer.Deserialize(
+                    document.RootElement, InventoryJsonContext.Default.DriverInventorySnapshot);
             }
             catch (JsonException ex)
             {
@@ -98,6 +101,35 @@ namespace AeroDriver.Core.Services
                 throw new InvalidDataException("基準スナップショットに Packages 一覧がありません");
             snapshot.Packages.RemoveAll(static package => package == null);
             return snapshot;
+        }
+
+        private static void ValidatePackagesShape(JsonElement root)
+        {
+            if (root.ValueKind != JsonValueKind.Object)
+                throw new InvalidDataException("基準スナップショットのルートがオブジェクトではありません");
+            if (!root.TryGetProperty("Packages", out var packages) || packages.ValueKind == JsonValueKind.Null)
+                throw new InvalidDataException("基準スナップショットに Packages 一覧がありません");
+            if (packages.ValueKind != JsonValueKind.Array)
+                throw new InvalidDataException("基準スナップショットの Packages が配列ではありません");
+
+            var index = 0;
+            foreach (var package in packages.EnumerateArray())
+            {
+                if (package.ValueKind == JsonValueKind.Null)
+                {
+                    index++;
+                    continue;
+                }
+                if (package.ValueKind != JsonValueKind.Object)
+                    throw new InvalidDataException($"基準スナップショットの Packages[{index}] がオブジェクトではありません");
+                if (!package.TryGetProperty("InfName", out var infName)
+                    || infName.ValueKind != JsonValueKind.String
+                    || string.IsNullOrWhiteSpace(infName.GetString()))
+                {
+                    throw new InvalidDataException($"基準スナップショットの Packages[{index}] に使用可能な InfName がありません");
+                }
+                index++;
+            }
         }
 
         [JsonSourceGenerationOptions(WriteIndented = true)]
