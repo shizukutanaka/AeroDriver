@@ -1,4 +1,5 @@
 using System;
+using System.Numerics;
 
 namespace AeroDriver.Core.Helpers
 {
@@ -23,8 +24,8 @@ namespace AeroDriver.Core.Helpers
 
             for (int i = 0; i < maxLength; i++)
             {
-                int v1 = i < v1Parts.Length && int.TryParse(v1Parts[i], out int t1) ? t1 : 0;
-                int v2 = i < v2Parts.Length && int.TryParse(v2Parts[i], out int t2) ? t2 : 0;
+                BigInteger v1 = i < v1Parts.Length && BigInteger.TryParse(v1Parts[i], out BigInteger t1) ? t1 : BigInteger.Zero;
+                BigInteger v2 = i < v2Parts.Length && BigInteger.TryParse(v2Parts[i], out BigInteger t2) ? t2 : BigInteger.Zero;
                 if (v1 != v2) return v1.CompareTo(v2);
             }
 
